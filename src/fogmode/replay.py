@@ -1,7 +1,7 @@
 """Read recorded RailRadar runs and replay them without peeking at the future.
 
 Nothing here is tied to a train number or date: drop a file named
-{train}_{DD-MM-YYYY}.json into data/samples/ and it can be used.
+{train}_{DD-MM-YYYY}.json into data/ and it can be used.
 """
 import json
 from dataclasses import dataclass
@@ -9,6 +9,10 @@ from datetime import date, datetime
 from pathlib import Path
 
 DEFAULT_D2 = 7  # assumed delay of train 2 until it has really departed
+
+
+class TrainCancelled(Exception):
+    """The API says this train is cancelled on this date."""
 
 
 def sample_path(data_dir, train, start_date):
@@ -39,13 +43,18 @@ class Observation:
 
 
 class Run:
-    """One recorded journey of one train."""
+    """One journey of one train: from a saved file (path) or an API reply (dict)."""
 
-    def __init__(self, path):
-        data = json.loads(Path(path).read_text(encoding="utf-8"))["data"]
+    def __init__(self, source):
+        if not isinstance(source, dict):
+            source = json.loads(Path(source).read_text(encoding="utf-8"))
+        data = source["data"]
         self.train = data["trainNumber"]
         self.name = data["trainName"]
-        self.stops = data["route"]
+        self.stops = data["route"]          # empty when the train is cancelled
+        self.status = data.get("status")
+        self.cancelled = self.status == "cancelled" or any(
+            e.get("type") == "CANCELLED" for e in data.get("exceptions", []))
 
     def stop(self, code):
         for s in self.stops:
@@ -78,12 +87,16 @@ class Run:
 
 
 def common_stations(run1, run2):
-    """Stations where train 2 leaves after train 1 arrives, with the gap in minutes."""
-    arrivals = {s["stationCode"]: s for s in run1.stops if s.get("scheduledArrival")}
+    """Stations where both trains stop and train 2 leaves after train 1 arrives.
+
+    Returns (code, name, scheduled gap in minutes).
+    """
+    arrivals = {s["stationCode"]: s for s in run1.stops
+                if s.get("isHalt") and s.get("scheduledArrival")}
     options = []
     for s2 in run2.stops:
         s1 = arrivals.get(s2["stationCode"])
-        if s1 and s2.get("scheduledDeparture"):
+        if s1 and s2.get("isHalt") and s2.get("scheduledDeparture"):
             gap = (datetime.fromisoformat(s2["scheduledDeparture"])
                    - datetime.fromisoformat(s1["scheduledArrival"])).total_seconds() / 60
             if gap >= 0:
@@ -93,12 +106,16 @@ def common_stations(run1, run2):
 
 class ReplaySource:
     def __init__(self, run1, run2, change_code):
+        for run in (run1, run2):
+            if run.cancelled:
+                raise TrainCancelled(f"{run.train} {run.name} is cancelled")
         self.run1, self.run2, self.change = run1, run2, change_code
         arr = datetime.fromisoformat(run1.stop(change_code)["scheduledArrival"])
         dep = datetime.fromisoformat(run2.stop(change_code)["scheduledDeparture"])
         self.scheduled_gap = int((dep - arr).total_seconds() / 60)
         self.total_km = run1.stop(change_code)["distance"]
         self.obs = run1.observations(change_code)
+        self.obs2 = run2.observations(change_code)   # train 2 may already be running
         self.dep2 = self._departure_of_train_2()
 
     def _departure_of_train_2(self):
@@ -108,19 +125,29 @@ class ReplaySource:
             return datetime.fromisoformat(s["actualDeparture"]), s["delayDeparture"]
         return None
 
+    def _d2(self, now):
+        """Delay of train 2 at the change station, as far as we know at `now`.
+
+        Its real departure once it has left; else how late it is running
+        already (if it started before the change station); else a default.
+        """
+        if self.dep2 and self.dep2[0] <= now:
+            return self.dep2[1]
+        seen = [o for o in self.obs2 if o.time <= now]
+        return seen[-1].delay if seen else DEFAULT_D2
+
     def read(self, now):
         """What a traveller could have known at `now` (a timezone-aware datetime).
 
         Returns None before the first sighting, else a dict with d1, d2,
-        remaining_km, seen_at (time of the sighting) and arrived.
+        remaining_km, seen_at (time of the sighting), arrived and stale.
+        Replay data has no freshness history, so stale is always False.
         """
         seen = [o for o in self.obs if o.time <= now]
         if not seen:
             return None
         last = seen[-1]
-        d2 = DEFAULT_D2
-        if self.dep2 and self.dep2[0] <= now:
-            d2 = self.dep2[1]
+        d2 = self._d2(now)
         return {"d1": last.delay, "d2": d2, "seen_at": last.time,
                 "remaining_km": max(0.0, self.total_km - last.km),
-                "arrived": last.code == self.change}
+                "arrived": last.code == self.change, "stale": False}
