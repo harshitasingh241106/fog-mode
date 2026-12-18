@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fog Mode</title>
+<style>
+:root{--bg1:#0b1320;--bg2:#1c2b3f;--glass:rgba(255,255,255,.07);--line:rgba(255,255,255,.14);--tx:#eaf1f8;--mut:#9fb2c6;
+--safe:#3ddc97;--watch:#ffc857;--risk:#ff5d73;--info:#7cc4ff}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--tx);font:16px/1.5 system-ui,Segoe UI,Roboto,sans-serif;
+background:linear-gradient(180deg,var(--bg1),var(--bg2));overflow-x:hidden}
+.fog,.fog:after{position:fixed;inset:-20%;pointer-events:none;
+background:radial-gradient(40% 30% at 20% 30%,rgba(220,235,255,.16),transparent 70%),
+radial-gradient(45% 35% at 80% 60%,rgba(220,235,255,.12),transparent 70%),
+radial-gradient(50% 30% at 40% 90%,rgba(220,235,255,.14),transparent 70%);filter:blur(30px);animation:drift 40s linear infinite alternate}
+.fog:after{content:"";animation-duration:65s;animation-direction:alternate-reverse;opacity:.7}
+@keyframes drift{to{transform:translateX(12%) translateY(-6%)}}
+main{position:relative;max-width:640px;margin:0 auto;padding:28px 18px 60px}
+h1{margin:0;font-size:2rem;letter-spacing:.5px}h1 small{display:block;font-size:.9rem;font-weight:400;color:var(--mut);letter-spacing:0}
+.track{height:2px;margin:14px 0 22px;background:repeating-linear-gradient(90deg,var(--mut) 0 10px,transparent 10px 16px)}
+.card{background:var(--glass);border:1px solid var(--line);border-radius:18px;padding:20px;margin-bottom:18px;backdrop-filter:blur(10px)}
+label{display:block;font-size:.8rem;color:var(--mut);margin:12px 0 4px}
+input{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(8,14,24,.55);color:var(--tx);font:inherit}
+input:focus{outline:2px solid var(--info);border-color:transparent}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.hint{font-size:.78rem;color:var(--mut);margin-top:4px}
+button{cursor:pointer;border:0;border-radius:12px;padding:12px 18px;font:600 1rem inherit;color:#06101c;background:var(--info);margin-top:18px}
+button.ghost{background:transparent;color:var(--tx);border:1px solid var(--line);margin-left:8px}
+#status{display:none}
+.pill{display:inline-block;padding:4px 14px;border-radius:99px;font-weight:700;letter-spacing:1px;font-size:.85rem;color:#06101c;background:var(--c)}
+.big{font-size:3.2rem;font-weight:700;line-height:1;margin:10px 0 2px;color:var(--c)}
+.lvl{--c:var(--info)}.lvl.SAFE{--c:var(--safe)}.lvl.WATCH{--c:var(--watch)}.lvl.ATRISK{--c:var(--risk)}
+.lvl{border-left:6px solid var(--c)}
+.leg{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.leg b{display:block}.leg span{color:var(--mut);font-size:.88rem}
+.late{color:var(--watch)}.early{color:var(--safe)}
+.opt,.tip{margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.06);font-size:.9rem}
+.meta{color:var(--mut);font-size:.8rem;margin-top:12px}
+#err{color:var(--risk);margin-top:10px;display:none}
+</style></head><body><div class="fog"></div>
+<main>
+<h1>Fog Mode<small>Two trains home. We watch the first one, so you know if the change still works.</small></h1>
+<div class="track"></div>
+
+<form id="form" class="card" autocomplete="off">
+ <div class="row">
+  <div><label for="train1">First train number</label><input id="train1" name="train1" inputmode="numeric" required placeholder="12413"></div>
+  <div><label for="train2">Second train (optional)</label><input id="train2" name="train2" inputmode="numeric" placeholder="15013"></div>
+ </div>
+ <div class="row">
+  <div><label for="from">Where you board (optional)</label><input id="from" name="from" placeholder="JP"></div>
+  <div><label for="to">Where you get off (optional)</label><input id="to" name="to" placeholder="last stop"></div>
+ </div>
+ <div class="hint">Station codes. One train only? Leave the second blank and you get plain delay updates.</div>
+ <label for="date">Date you board the first train</label><input id="date" name="date" type="date" required>
+ <div class="row">
+  <div><label for="email">Email for alerts</label><input id="email" name="email" type="email" required></div>
+  <div><label for="phone">Phone (optional)</label><input id="phone" name="phone" type="tel"></div>
+ </div>
+ <button type="submit">Watch my trip</button><button type="button" class="ghost" id="replay">Replay that night</button>
+ <div id="err"></div>
+</form>
+
+<section id="status" class="card lvl" aria-live="polite">
+ <span class="pill" id="pill"></span>
+ <div class="big" id="big"></div><div id="headline"></div>
+ <div id="legs"></div>
+ <div class="opt" id="opt" hidden></div>
+ <div class="tip" id="tip" hidden></div>
+ <div class="meta" id="meta"></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const API=window.FOG_API||"";                 // the web Lambda sets this; empty = same address
+const demo=location.protocol==="file:"||location.search.includes("demo");
+let tripId=null,timer=null;
+const late=m=>m>0?`<span class="late">${m} min late</span>`:m<0?`<span class="early">${-m} min early</span>`:"on time";
+const cls=l=>l==="AT RISK"?"ATRISK":l;
+
+function render(s){
+ $("status").style.display="block";
+ $("status").className="card lvl "+cls(s.level);
+ $("pill").textContent=s.level==="INFO"?"UPDATE":s.level;
+ $("big").textContent=s.spare==null?(s.delay1>0?"+"+s.delay1+" min":"On time"):(s.spare>0?"+":"")+s.spare+" min";
+ $("headline").textContent=s.headline;
+ $("legs").innerHTML=[s.train1,s.train2].filter(Boolean).map(t=>
+  `<div class="leg"><div><b>${t.label}</b><span>${t.note||""}</span></div><div style="text-align:right">${late(t.delay)}<br><span>${t.when||""}${t.platform?" · platform "+t.platform:""}</span></div></div>`).join("");
+ $("opt").hidden=!s.option; if(s.option)$("opt").textContent="Next option: "+s.option+" (scheduled, you need a valid ticket)";
+ $("tip").hidden=s.level!=="AT RISK";
+ $("tip").textContent="If your tickets are linked as a connecting journey, you may be able to claim a refund. Check IRCTC.";
+ $("meta").textContent=`Last sighting ${s.age} min ago${s.stale?" (old data, level will not improve)":""} · next check ${s.next_check} · ${s.sim?"replay of that night":"live"}`;
+}
+
+const DEMO=[
+ {level:"WATCH",spare:12,headline:"Tight change, keep an eye on it.",delay1:30,age:4,next_check:"15:15",sim:true,
+  train1:{label:"12413 Galta Dham Pooja SF",delay:30,when:"expected 22:15",platform:3,note:"Delhi Jn"},
+  train2:{label:"15013 Ranikhet Express",delay:7,when:"leaves 22:14",platform:11,note:"Delhi Jn"}},
+ {level:"AT RISK",spare:-53,headline:"You may miss your connection.",delay1:72,age:6,next_check:"15:45",sim:true,
+  train1:{label:"12413 Galta Dham Pooja SF",delay:72,when:"expected 22:57",platform:3,note:"Delhi Jn"},
+  train2:{label:"15013 Ranikhet Express",delay:9,when:"leaves 22:14",platform:11,note:"Delhi Jn"},option:"next service from Delhi Jn at 05:40"},
+ {level:"SAFE",spare:24,headline:"You should make your connection.",delay1:5,age:2,next_check:"16:00",sim:true,
+  train1:{label:"12205 Garib Rath",delay:5,when:"expected 05:05",platform:6,note:"Jaipur"},
+  train2:{label:"12413 Galta Dham Pooja SF",delay:0,when:"leaves 05:40",platform:2,note:"Jaipur"}}];
+
+async function poll(){
+ if(demo){let i=poll.i=((poll.i||0)+1)%DEMO.length;return render(DEMO[i]);}
+ try{const r=await fetch(`${API}/api/status?trip=${tripId}`);render(await r.json());}
+ catch(e){$("err").style.display="block";$("err").textContent="Data unavailable right now. We will keep trying.";}
+}
+function start(){clearInterval(timer);poll();timer=setInterval(poll,demo?3500:5000);}
+
+$("form").addEventListener("submit",async e=>{
+ e.preventDefault();$("err").style.display="none";
+ if(demo){poll.i=-1;return start();}
+ const body=Object.fromEntries(new FormData(e.target));
+ try{const r=await fetch(`${API}/api/trip`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const j=await r.json();if(!r.ok)throw new Error(j.error||"error");tripId=j.trip;start();}
+ catch(x){$("err").style.display="block";$("err").textContent="Could not start: "+x.message;}
+});
+$("replay").addEventListener("click",async()=>{
+ if(demo){poll.i=-1;return start();}
+ if(!tripId)tripId="demo";
+ await fetch(`${API}/api/replay`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({trip:tripId})});start();
+});
+</script></body></html>
