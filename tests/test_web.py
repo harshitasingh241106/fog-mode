@@ -125,6 +125,7 @@ class WebAndHandlerTests(unittest.TestCase):
         self.assertIsNotNone(card["train1"])
         self.assertIsNotNone(card["train2"])
         self.assertTrue(card["sim"])
+        self.assertRegex(card["clock"], r"^\d{2}:\d{2}$")
 
         rep = handle_request(_http_event("POST", "/api/replay", {"trip": trip_id}), env, table, invoker)
         self.assertEqual(rep["statusCode"], 200)

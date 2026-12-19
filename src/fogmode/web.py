@@ -34,7 +34,7 @@ from fogmode.live import DataUnavailable, fetch_live, train2_start_date
 from fogmode.replay import Run, TrainCancelled, common_stations, sample_path
 
 DEFAULT_MAX_TRIPS = 50
-DEFAULT_REPLAY_ADVANCE_SECONDS = 5
+DEFAULT_REPLAY_ADVANCE_SECONDS = 2.5
 MAX_BODY_BYTES = 4096
 
 TRAIN_RE = re.compile(r"^\d{4,6}$")
@@ -73,7 +73,7 @@ TRIP_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 ALLOWED_CARD_FIELDS = (
     "level", "spare", "headline", "delay1",
-    "train1", "train2", "option", "age", "stale", "next_check", "sim",
+    "train1", "train2", "option", "age", "stale", "clock", "next_check", "sim",
 )
 ALLOWED_LEG_FIELDS = ("label", "delay", "when", "platform", "note")
 

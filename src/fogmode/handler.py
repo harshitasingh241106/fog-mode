@@ -191,7 +191,7 @@ def publish(sns, topic, trip_id, message):
 
 def build_card(level, spare, delay1, stop1, run1, arrival, arrived, age, stale,
                next_check, sim, stop2=None, run2=None, delay2=None, departure=None,
-               option=None, headline=None):
+               option=None, headline=None, clock=None):
     """Build the JSON status card expected by web/index.html (never includes email/phone)."""
     option_text = None
     if option:
@@ -222,6 +222,7 @@ def build_card(level, spare, delay1, stop1, run1, arrival, arrived, age, stale,
         "option": option_text if level == "AT RISK" else None,
         "age": max(0, int(age)),
         "stale": bool(stale),
+        "clock": clock.strftime("%H:%M") if clock is not None else None,
         "next_check": next_check.strftime("%H:%M"),
         "sim": bool(sim),
     }
@@ -309,7 +310,7 @@ def _handle_single(trip_id, cfg, mode, folder, env, table, state, memory):
         level="INFO", spare=None, delay1=delay1, stop1=stop1, run1=run1,
         arrival=arrival, arrived=arrived, age=age, stale=stale,
         next_check=now + timedelta(minutes=cfg["step"]), sim=mode != "live",
-        headline=headline,
+        headline=headline, clock=now,
     )
     save_state(table, trip_id, state, memory)
     result = {"trip": trip_id, "mode": mode, "now": now.isoformat(), "level": "INFO", "emailed": False}
@@ -399,7 +400,7 @@ def handle(event, env, table, sns):
             stop1=stop1, run1=src.run1, arrival=arrival, arrived=reading["arrived"],
             age=age, stale=reading["stale"], next_check=next_check, sim=mode != "live",
             stop2=stop2, run2=src.run2, delay2=reading["d2"], departure=departure,
-            option=option,
+            option=option, clock=now,
         )
     if mode != "live":
         memory["sim_now"] = (now + timedelta(minutes=cfg["step"])).isoformat()

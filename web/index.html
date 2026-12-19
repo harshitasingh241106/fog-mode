@@ -327,13 +327,9 @@ main{
 .eyebrow{
   display:inline-flex;
   align-items:center;
-  gap:7px;
-  padding:4px 10px;
-  border-radius:99px;
-  border:1px solid var(--line);
-  background:rgba(10,18,30,.62);
-  font:600 .68rem/1 var(--font-mono);
-  letter-spacing:.12em;
+  gap:8px;
+  font:600 .7rem/1 var(--font-mono);
+  letter-spacing:.14em;
   text-transform:uppercase;
   color:var(--tx-soft);
 }
@@ -348,14 +344,14 @@ main{
 
 .demo-chip{
   display:none;
-  padding:4px 9px;
-  border-radius:99px;
-  border:1px dashed var(--brass);
-  background:var(--brass-soft);
-  font:600 .66rem/1 var(--font-mono);
+  padding:2px 7px;
+  border-radius:4px;
+  border:1px solid rgba(218,181,112,.35);
+  background:rgba(218,181,112,.09);
+  font:600 .62rem/1.2 var(--font-mono);
   letter-spacing:.09em;
   text-transform:uppercase;
-  color:#f0d494;
+  color:#e8ca86;
 }
 body.is-demo .demo-chip{display:inline-flex;align-items:center;gap:5px}
 
@@ -573,13 +569,9 @@ input:focus-visible{
 }
 
 .hint{
-  margin:-4px 0 14px;
-  padding:8px 11px;
-  border-radius:9px;
-  background:rgba(147,169,191,.07);
-  border-left:2px solid rgba(115,194,255,.45);
-  font-size:.8rem;
-  line-height:1.42;
+  margin:-4px 0 13px;
+  font-size:.77rem;
+  line-height:1.35;
   color:var(--mut);
 }
 
@@ -985,6 +977,14 @@ button.ghost:hover{
   background:rgba(255,90,112,.09);
   border-left:3px solid var(--risk);
 }
+.tip a{
+  color:#ffd1da;
+  text-decoration:underline;
+  text-underline-offset:2px;
+}
+.tip a:hover{
+  color:#fff;
+}
 
 .meta{
   margin-top:14px;
@@ -1322,11 +1322,11 @@ footer{
         <div class="row">
           <div class="field">
             <label for="from">Boarding station <span class="opt-tag">Optional</span></label>
-            <input id="from" name="from" class="is-optional" list="stations" placeholder="City or code (e.g. Jaipur)">
+            <input id="from" name="from" class="is-optional" list="stations" placeholder="e.g. JP or Jaipur">
           </div>
           <div class="field">
             <label for="to">Destination <span class="opt-tag">Optional</span></label>
-            <input id="to" name="to" class="is-optional" list="stations" placeholder="City or code (e.g. Delhi)">
+            <input id="to" name="to" class="is-optional" list="stations" placeholder="e.g. DLI or Delhi">
           </div>
         </div>
 
@@ -1366,7 +1366,7 @@ footer{
           <option value="Amritsar (ASR)">
         </datalist>
 
-        <div class="hint">Enter a city name or IRCTC code (like Jaipur, Old Delhi, or DLI). Taking just one train? Leave the second blank for delay &amp; ETA updates.</div>
+        <div class="hint">IRCTC city code preferred (or city name) · Leave 2nd train blank for 1-train updates.</div>
 
         <div class="row-single">
           <label for="date">Boarding date (first train)</label>
@@ -1417,7 +1417,7 @@ footer{
       <div class="board">
         <div class="board-head" aria-hidden="true">
           <span>Train / Station</span>
-          <span>Delay · Time · PF</span>
+          <span>Delay · Time · Platform</span>
         </div>
         <div id="legs"></div>
       </div>
@@ -1490,7 +1490,7 @@ function legHTML(t){
     ?`<span class="tno">${esc(m[1])}</span><span class="tname">${esc(m[2])}</span>`
     :`<span class="tname">${esc(label)}</span>`;
   const when=t.when?`<span>${esc(t.when)}</span>`:"";
-  const pf=t.platform?`<span class="pf">PF ${esc(t.platform)}</span>`:"";
+  const pf=t.platform?`<span class="pf">Platform ${esc(t.platform)}</span>`:"";
   const note=t.note?`<div class="leg-note">${esc(t.note)}</div>`:"";
   return `<div class="leg is-flap"><div class="leg-main"><div class="leg-title">${title}</div>${note}</div><div class="leg-right">${late(t.delay)}<div class="leg-when">${when}${pf}</div></div></div>`;
 }
@@ -1513,18 +1513,21 @@ function render(s){
   $("opt").hidden=!s.option;
   if(s.option)$("opt").textContent="Next option: "+s.option+" (scheduled, you need a valid ticket)";
   $("tip").hidden=s.level!=="AT RISK";
-  $("tip").textContent="If your tickets are linked as a connecting journey, you may be able to claim a refund. Check IRCTC.";
-  $("meta").textContent=`Updated ${s.age} min ago${s.stale?" (older reading — status will not improve)":""} · next check ${s.next_check} · ${s.sim?"recorded run":"live"}`;
+  $("tip").innerHTML='If you booked your tickets as linked PNRs on <a href="https://www.irctc.co.in/nget/train-search" target="_blank" rel="noopener noreferrer">IRCTC</a>, you may be able to claim a refund.';
+  const ageText=`last sighting ${s.age} min ago${s.stale?" (older reading — status will not improve)":""}`;
+  $("meta").textContent=s.sim
+    ?`Replay clock ${s.clock||s.next_check} · ${ageText} · next check ${s.next_check}`
+    :`Last sighting ${s.age} min ago${s.stale?" (older reading — status will not improve)":""} · next check ${s.next_check} · live`;
 }
 
 const DEMO=[
- {level:"WATCH",spare:12,headline:"Tight change, keep an eye on it.",delay1:30,age:4,next_check:"15:15",sim:true,
+ {level:"WATCH",spare:12,headline:"Tight change, keep an eye on it.",delay1:30,age:4,clock:"15:00",next_check:"15:15",sim:true,
   train1:{label:"12413 Galta Dham Pooja SF",delay:30,when:"expected 22:15",platform:3,note:"Delhi Jn"},
   train2:{label:"15013 Ranikhet Express",delay:7,when:"leaves 22:14",platform:11,note:"Delhi Jn"}},
- {level:"AT RISK",spare:-53,headline:"You may miss your connection.",delay1:72,age:6,next_check:"15:45",sim:true,
+ {level:"AT RISK",spare:-53,headline:"You may miss your connection.",delay1:72,age:6,clock:"15:30",next_check:"15:45",sim:true,
   train1:{label:"12413 Galta Dham Pooja SF",delay:72,when:"expected 22:57",platform:3,note:"Delhi Jn"},
   train2:{label:"15013 Ranikhet Express",delay:9,when:"leaves 22:14",platform:11,note:"Delhi Jn"},option:"next service from Delhi Jn at 05:40"},
- {level:"SAFE",spare:24,headline:"You should make your connection.",delay1:5,age:2,next_check:"16:00",sim:true,
+ {level:"SAFE",spare:24,headline:"You should make your connection.",delay1:5,age:2,clock:"15:45",next_check:"16:00",sim:true,
   train1:{label:"12205 Garib Rath",delay:5,when:"expected 05:05",platform:6,note:"Jaipur"},
   train2:{label:"12413 Galta Dham Pooja SF",delay:0,when:"leaves 05:40",platform:2,note:"Jaipur"}}];
 
@@ -1543,7 +1546,7 @@ async function poll(){
   }
 }
 
-function start(){clearInterval(timer);poll();timer=setInterval(poll,demo?3500:5500);}
+function start(){clearInterval(timer);poll();timer=setInterval(poll,demo?3000:2500);}
 
 $("form").addEventListener("submit",async e=>{
   e.preventDefault();$("err").style.display="none";$("err").className="";
