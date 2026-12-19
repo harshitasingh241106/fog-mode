@@ -1,0 +1,264 @@
+import json
+import sys
+import unittest
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from fogmode.handler import from_dynamo, handle, to_dynamo  # noqa: E402
+from fogmode.web import handle_request, validate_trip  # noqa: E402
+
+
+class FakeTable:
+    def __init__(self):
+        self.items = {}
+
+    def get_item(self, Key):
+        item = self.items.get((Key["pk"], Key["sk"]))
+        return {"Item": dict(item)} if item else {}
+
+    def put_item(self, Item):
+        # Reject Python floats just like real DynamoDB does.
+        def check(val):
+            if isinstance(val, float):
+                raise TypeError("Float types are not supported. Use Decimal types instead.")
+            if isinstance(val, dict):
+                for v in val.values():
+                    check(v)
+            elif isinstance(val, list):
+                for v in val:
+                    check(v)
+        check(Item)
+        self.items[(Item["pk"], Item["sk"])] = Item
+
+    def delete_item(self, Key):
+        self.items.pop((Key["pk"], Key["sk"]), None)
+
+
+class FakeSNS:
+    def __init__(self):
+        self.outbox = []
+
+    def publish(self, TopicArn, Subject, Message, MessageAttributes):
+        self.outbox.append((Subject, Message))
+
+
+class FakeInvoker:
+    def __init__(self, table, env, sns):
+        self.table = table
+        self.env = env
+        self.sns = sns
+        self.calls = []
+
+    def invoke(self, FunctionName, InvocationType, Payload):
+        event = json.loads(Payload.decode("utf-8"))
+        self.calls.append((FunctionName, event))
+        handle(event, self.env, self.table, self.sns)
+
+
+def _http_event(method, path, body=None, query=None):
+    return {
+        "requestContext": {"http": {"method": method}},
+        "rawPath": path,
+        "queryStringParameters": query or {},
+        "body": json.dumps(body) if body is not None else "",
+    }
+
+
+class WebAndHandlerTests(unittest.TestCase):
+    def test_decimal_roundtrip_and_bool_preserved(self):
+        raw = {"a": 1.5, "b": 3, "c": True, "d": float("nan"), "nested": [{"x": 2.0}]}
+        encoded = to_dynamo(raw)
+        self.assertIsInstance(encoded["a"], Decimal)
+        self.assertIs(encoded["c"], True)
+        self.assertIsNone(encoded["d"])
+        decoded = from_dynamo(encoded)
+        self.assertEqual(decoded, {"a": 1.5, "b": 3, "c": True, "d": None, "nested": [{"x": 2}]})
+
+    def test_validate_trip_rejects_bad_inputs(self):
+        base = {"train1": "12413", "train2": "15013", "from": "JP", "to": "DLI",
+                "date": "2026-12-17", "email": "user@example.com", "phone": "+91 9876543210"}
+        self.assertEqual(validate_trip(base)["from"], "JP")
+
+        bad_cases = [
+            {**base, "train1": "12A13"},
+            {**base, "train1": "12"},
+            {**base, "train2": "12413"},
+            {**base, "from": "JP1"},
+            {**base, "to": "X" * 41},
+            {**base, "date": "17-12-2026"},
+            {**base, "date": "2026-02-30"},
+            {**base, "email": "not-an-email"},
+            {**base, "email": "a" * 121 + "@example.com"},
+            {**base, "phone": "abc1234567"},
+        ]
+        for case in bad_cases:
+            with self.assertRaises(ValueError, msg=str(case)):
+                validate_trip(case)
+
+    def test_two_train_trip_and_status_never_leaks_pii(self):
+        table, sns = FakeTable(), FakeSNS()
+        env = {"DATA_MODE": "replay", "TOPIC_ARN": "local-test", "CHECK_FUNCTION": "fogmode-check", "MAX_TRIPS": "5"}
+        invoker = FakeInvoker(table, env, sns)
+
+        resp = handle_request(_http_event("POST", "/api/trip", {
+            "train1": "12413", "train2": "15013", "date": "2026-12-17",
+            "email": "secret@example.com", "phone": "+91 9999988888",
+        }), env, table, invoker)
+        self.assertEqual(resp["statusCode"], 200)
+        trip_id = json.loads(resp["body"])["trip"]
+        self.assertGreaterEqual(len(trip_id), 16)
+
+        # Inject PII into STATE directly to verify allow-list still strips it.
+        state_key = (f"TRIP#{trip_id}", "STATE")
+        table.items[state_key]["card"]["email"] = "secret@example.com"
+        table.items[state_key]["card"]["phone"] = "+91 9999988888"
+
+        st = handle_request(_http_event("GET", "/api/status", query={"trip": trip_id}), env, table)
+        self.assertEqual(st["statusCode"], 200)
+        card = json.loads(st["body"])
+        self.assertNotIn("email", card)
+        self.assertNotIn("phone", card)
+        self.assertNotIn("secret@example.com", st["body"])
+        self.assertIn(card["level"], ("SAFE", "WATCH", "AT RISK"))
+        self.assertIsNotNone(card["train1"])
+        self.assertIsNotNone(card["train2"])
+        self.assertTrue(card["sim"])
+
+        rep = handle_request(_http_event("POST", "/api/replay", {"trip": trip_id}), env, table, invoker)
+        self.assertEqual(rep["statusCode"], 200)
+
+    def test_single_train_replay_returns_info_card(self):
+        table, sns = FakeTable(), FakeSNS()
+        env = {"DATA_MODE": "replay", "TOPIC_ARN": "local-test", "CHECK_FUNCTION": "fogmode-check"}
+        invoker = FakeInvoker(table, env, sns)
+
+        resp = handle_request(_http_event("POST", "/api/trip", {
+            "train1": "12413", "train2": "", "from": "", "to": "DLI",
+            "date": "2026-12-17", "email": "solo@example.com", "phone": "",
+        }), env, table, invoker)
+        self.assertEqual(resp["statusCode"], 200)
+        trip_id = json.loads(resp["body"])["trip"]
+
+        st = handle_request(_http_event("GET", "/api/status", query={"trip": trip_id}), env, table)
+        self.assertEqual(st["statusCode"], 200)
+        card = json.loads(st["body"])
+        self.assertEqual(card["level"], "INFO")
+        self.assertIsNone(card["spare"])
+        self.assertIsNone(card["train2"])
+        self.assertIn("12413", card["train1"]["label"])
+
+    def test_trip_cap_and_live_quota_cap(self):
+        table = FakeTable()
+        env = {"DATA_MODE": "replay", "MAX_TRIPS": "1", "CHECK_FUNCTION": ""}
+        r1 = handle_request(_http_event("POST", "/api/trip", {
+            "train1": "12413", "train2": "15013", "date": "2026-12-17", "email": "a@b.co",
+        }), env, table)
+        r2 = handle_request(_http_event("POST", "/api/trip", {
+            "train1": "12205", "train2": "12413", "date": "2026-12-17", "email": "a@b.co",
+        }), env, table)
+        self.assertEqual(r1["statusCode"], 200)
+        self.assertEqual(r2["statusCode"], 429)
+
+        live_table = FakeTable()
+        live_env = {"DATA_MODE": "live", "MAX_LIVE_CALLS": "1", "RAILRADAR_API_KEY": "dummy", "CHECK_FUNCTION": ""}
+        r_live = handle_request(_http_event("POST", "/api/trip", {
+            "train1": "99999", "train2": "88888", "date": "2026-12-19", "email": "a@b.co",
+        }), live_env, live_table)
+        self.assertEqual(r_live["statusCode"], 429)
+
+    def test_serves_index_html(self):
+        resp = handle_request(_http_event("GET", "/"), {}, FakeTable())
+        self.assertEqual(resp["statusCode"], 200)
+        self.assertIn("text/html", resp["headers"]["Content-Type"])
+        self.assertIn("Fog Mode", resp["body"])
+
+    def test_replay_auto_advances_respects_cooldown_and_tick_cap(self):
+        table, sns = FakeTable(), FakeSNS()
+        env = {
+            "DATA_MODE": "replay",
+            "TOPIC_ARN": "local-test",
+            "CHECK_FUNCTION": "fogmode-check",
+            "MAX_REPLAY_TICKS": "2",
+            "REPLAY_ADVANCE_SECONDS": "5",
+        }
+        invoker = FakeInvoker(table, env, sns)
+
+        resp = handle_request(_http_event("POST", "/api/trip", {
+            "train1": "12413", "train2": "15013", "date": "2026-12-17", "email": "u@example.com",
+        }), env, table, invoker)
+        self.assertEqual(resp["statusCode"], 200)
+        trip_id = json.loads(resp["body"])["trip"]
+        self.assertEqual(len(invoker.calls), 1)
+        state_key = (f"TRIP#{trip_id}", "STATE")
+        sim1 = table.items[state_key]["sim_now"]
+
+        # Immediate poll (< 5s old) does NOT invoke again.
+        st1 = handle_request(_http_event("GET", "/api/status", query={"trip": trip_id}), env, table, invoker)
+        self.assertEqual(st1["statusCode"], 200)
+        self.assertEqual(len(invoker.calls), 1)
+        body1 = json.loads(st1["body"])
+        self.assertNotIn("ticks", body1)
+        self.assertNotIn("updated_at", body1)
+        self.assertNotIn("finished", body1)
+
+        # Backdate updated_at by 10s -> invokes tick 2 and advances sim_now.
+        old = (datetime.now(timezone.utc) - timedelta(seconds=10)).isoformat()
+        table.items[state_key]["updated_at"] = old
+        st2 = handle_request(_http_event("GET", "/api/status", query={"trip": trip_id}), env, table, invoker)
+        self.assertEqual(st2["statusCode"], 200)
+        self.assertEqual(len(invoker.calls), 2)
+        self.assertNotEqual(table.items[state_key]["sim_now"], sim1)
+
+        # Backdate again after hitting MAX_REPLAY_TICKS=2 -> must NOT invoke tick 3.
+        table.items[state_key]["updated_at"] = old
+        handle_request(_http_event("GET", "/api/status", query={"trip": trip_id}), env, table, invoker)
+        self.assertEqual(len(invoker.calls), 2)
+
+        # Replay resets STATE and invokes tick 1 again, ready to auto-advance again.
+        rep = handle_request(_http_event("POST", "/api/replay", {"trip": trip_id}), env, table, invoker)
+        self.assertEqual(rep["statusCode"], 200)
+        self.assertEqual(len(invoker.calls), 3)
+        self.assertEqual(table.items[state_key]["ticks"], 1)
+
+        table.items[state_key]["updated_at"] = old
+        handle_request(_http_event("GET", "/api/status", query={"trip": trip_id}), env, table, invoker)
+        self.assertEqual(len(invoker.calls), 4)
+
+    def test_missing_date_returns_friendly_message(self):
+        table = FakeTable()
+        env = {"DATA_MODE": "replay", "CHECK_FUNCTION": ""}
+        resp = handle_request(_http_event("POST", "/api/trip", {
+            "train1": "12413", "train2": "15013", "date": "2026-12-20", "email": "u@example.com",
+        }), env, table)
+        self.assertEqual(resp["statusCode"], 400)
+        self.assertEqual(
+            json.loads(resp["body"])["error"],
+            "No recorded data for that date. Try 12413 and 15013 on 2026-12-17.",
+        )
+
+    def test_city_name_and_datalist_station_resolution(self):
+        table, sns = FakeTable(), FakeSNS()
+        env = {"DATA_MODE": "replay", "TOPIC_ARN": "local-test", "CHECK_FUNCTION": "fogmode-check"}
+        invoker = FakeInvoker(table, env, sns)
+
+        resp = handle_request(_http_event("POST", "/api/trip", {
+            "train1": "12413", "train2": "", "from": "Jaipur", "to": "Old Delhi / Delhi Jn (DLI)",
+            "date": "2026-12-17", "email": "u@example.com",
+        }), env, table, invoker)
+        self.assertEqual(resp["statusCode"], 200)
+        trip_id = json.loads(resp["body"])["trip"]
+        cfg = table.items[(f"TRIP#{trip_id}", "CONFIG")]
+        self.assertEqual(cfg["from"], "JP")
+        self.assertEqual(cfg["to"], "DLI")
+
+        bad = handle_request(_http_event("POST", "/api/trip", {
+            "train1": "12413", "train2": "", "from": "Atlantis", "to": "",
+            "date": "2026-12-17", "email": "u@example.com",
+        }), env, table, invoker)
+        self.assertEqual(bad["statusCode"], 400)
+
+
+if __name__ == "__main__":
+    unittest.main()

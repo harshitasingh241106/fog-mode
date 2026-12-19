@@ -1,94 +1,1520 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="en">
+<head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fog Mode</title>
+<title>Fog Mode — Night Train Connection Watch</title>
+<meta name="description" content="Winter fog delay and connecting-train risk alerts for Indian Railways journeys.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
-:root{--bg1:#0b1320;--bg2:#1c2b3f;--glass:rgba(255,255,255,.07);--line:rgba(255,255,255,.14);--tx:#eaf1f8;--mut:#9fb2c6;
---safe:#3ddc97;--watch:#ffc857;--risk:#ff5d73;--info:#7cc4ff}
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;color:var(--tx);font:16px/1.5 system-ui,Segoe UI,Roboto,sans-serif;
-background:linear-gradient(180deg,var(--bg1),var(--bg2));overflow-x:hidden}
-.fog,.fog:after{position:fixed;inset:-20%;pointer-events:none;
-background:radial-gradient(40% 30% at 20% 30%,rgba(220,235,255,.16),transparent 70%),
-radial-gradient(45% 35% at 80% 60%,rgba(220,235,255,.12),transparent 70%),
-radial-gradient(50% 30% at 40% 90%,rgba(220,235,255,.14),transparent 70%);filter:blur(30px);animation:drift 40s linear infinite alternate}
-.fog:after{content:"";animation-duration:65s;animation-direction:alternate-reverse;opacity:.7}
-@keyframes drift{to{transform:translateX(12%) translateY(-6%)}}
-main{position:relative;max-width:640px;margin:0 auto;padding:28px 18px 60px}
-h1{margin:0;font-size:2rem;letter-spacing:.5px}h1 small{display:block;font-size:.9rem;font-weight:400;color:var(--mut);letter-spacing:0}
-.track{height:2px;margin:14px 0 22px;background:repeating-linear-gradient(90deg,var(--mut) 0 10px,transparent 10px 16px)}
-.card{background:var(--glass);border:1px solid var(--line);border-radius:18px;padding:20px;margin-bottom:18px;backdrop-filter:blur(10px)}
-label{display:block;font-size:.8rem;color:var(--mut);margin:12px 0 4px}
-input{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(8,14,24,.55);color:var(--tx);font:inherit}
-input:focus{outline:2px solid var(--info);border-color:transparent}
-.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.hint{font-size:.78rem;color:var(--mut);margin-top:4px}
-button{cursor:pointer;border:0;border-radius:12px;padding:12px 18px;font:600 1rem inherit;color:#06101c;background:var(--info);margin-top:18px}
-button.ghost{background:transparent;color:var(--tx);border:1px solid var(--line);margin-left:8px}
-#status{display:none}
-.pill{display:inline-block;padding:4px 14px;border-radius:99px;font-weight:700;letter-spacing:1px;font-size:.85rem;color:#06101c;background:var(--c)}
-.big{font-size:3.2rem;font-weight:700;line-height:1;margin:10px 0 2px;color:var(--c)}
-.lvl{--c:var(--info)}.lvl.SAFE{--c:var(--safe)}.lvl.WATCH{--c:var(--watch)}.lvl.ATRISK{--c:var(--risk)}
-.lvl{border-left:6px solid var(--c)}
-.leg{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
-.leg b{display:block}.leg span{color:var(--mut);font-size:.88rem}
-.late{color:var(--watch)}.early{color:var(--safe)}
-.opt,.tip{margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.06);font-size:.9rem}
-.meta{color:var(--mut);font-size:.8rem;margin-top:12px}
-#err{color:var(--risk);margin-top:10px;display:none}
-</style></head><body><div class="fog"></div>
+:root{
+  color-scheme:dark;
+  --sky-top:#060b12;
+  --sky-mid:#0d1826;
+  --sky-low:#18283a;
+  --sky-mist:#213447;
+  --panel:rgba(11,19,31,.82);
+  --panel-solid:#0c1522;
+  --board:#060b13;
+  --board-cell:#0c1420;
+  --line:rgba(196,220,245,.14);
+  --line-strong:rgba(196,220,245,.26);
+  --brass:rgba(218,181,112,.45);
+  --brass-soft:rgba(218,181,112,.14);
+  --tx:#eef4fa;
+  --tx-soft:#c5d4e4;
+  --mut:#93a9bf;
+  --safe:#35df95;
+  --safe-glow:rgba(53,223,149,.38);
+  --watch:#ffbe45;
+  --watch-glow:rgba(255,190,69,.42);
+  --risk:#ff5a70;
+  --risk-glow:rgba(255,90,112,.48);
+  --info:#73c2ff;
+  --info-glow:rgba(115,194,255,.36);
+  --ambient:rgba(115,194,255,.07);
+  --font-display:"Barlow Condensed","Arial Narrow","Segoe UI",sans-serif;
+  --font-sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --font-mono:"JetBrains Mono",ui-monospace,"Cascadia Mono","Consolas",monospace;
+  --radius-card:20px;
+}
+
+body[data-level="SAFE"]{--ambient:rgba(53,223,149,.08)}
+body[data-level="WATCH"]{--ambient:rgba(255,190,69,.09)}
+body[data-level="ATRISK"]{--ambient:rgba(255,90,112,.11)}
+body[data-level="INFO"]{--ambient:rgba(115,194,255,.08)}
+
+*,*::before,*::after{box-sizing:border-box}
+
+html,body{
+  margin:0;
+  padding:0;
+  min-height:100%;
+  overflow-x:hidden;
+  overflow-x:clip;
+}
+
+body{
+  position:relative;
+  min-height:100vh;
+  color:var(--tx);
+  font:400 16px/1.5 var(--font-sans);
+  background:
+    radial-gradient(60% 42% at 78% 12%,rgba(195,220,248,.11),transparent 65%),
+    radial-gradient(55% 40% at 18% 82%,var(--ambient),transparent 70%),
+    linear-gradient(180deg,var(--sky-top) 0%,var(--sky-mid) 40%,var(--sky-low) 78%,var(--sky-mist) 100%);
+  -webkit-font-smoothing:antialiased;
+}
+
+/* ---------- ATMOSPHERE: STARS, MOON, FOG, SNOW, SILHOUETTE ---------- */
+.scene{
+  position:fixed;
+  inset:0;
+  z-index:0;
+  pointer-events:none;
+  overflow:hidden;
+}
+
+.stars{
+  position:absolute;
+  inset:0 0 42% 0;
+  opacity:.55;
+  background-image:
+    radial-gradient(1px 1px at 8% 18%,rgba(235,245,255,.9),transparent),
+    radial-gradient(1.5px 1.5px at 22% 11%,rgba(220,238,255,.75),transparent),
+    radial-gradient(1px 1px at 36% 26%,rgba(235,245,255,.6),transparent),
+    radial-gradient(1.2px 1.2px at 49% 9%,rgba(235,245,255,.8),transparent),
+    radial-gradient(1px 1px at 61% 22%,rgba(220,238,255,.65),transparent),
+    radial-gradient(1.5px 1.5px at 74% 16%,rgba(235,245,255,.75),transparent),
+    radial-gradient(1px 1px at 89% 28%,rgba(235,245,255,.65),transparent),
+    radial-gradient(1px 1px at 14% 40%,rgba(220,238,255,.45),transparent),
+    radial-gradient(1.2px 1.2px at 42% 38%,rgba(220,238,255,.5),transparent),
+    radial-gradient(1px 1px at 68% 35%,rgba(220,238,255,.5),transparent),
+    radial-gradient(1px 1px at 93% 11%,rgba(235,245,255,.7),transparent);
+  mask-image:linear-gradient(180deg,#000 0%,rgba(0,0,0,.4) 65%,transparent 100%);
+}
+
+.moon{
+  position:absolute;
+  top:clamp(22px,6vh,54px);
+  right:clamp(18px,10vw,120px);
+  width:clamp(54px,8vw,86px);
+  height:clamp(54px,8vw,86px);
+  border-radius:50%;
+  background:radial-gradient(circle at 42% 40%,rgba(240,247,255,.72) 0%,rgba(205,224,244,.42) 32%,rgba(165,198,232,.14) 56%,transparent 72%);
+  filter:blur(1.5px);
+  opacity:.82;
+}
+
+.fog-layer{
+  position:absolute;
+  left:-35%;
+  right:-35%;
+  will-change:transform;
+  pointer-events:none;
+}
+
+.fog-back{
+  bottom:8%;
+  height:56%;
+  opacity:.52;
+  background:
+    radial-gradient(36% 62% at 18% 58%,rgba(196,216,238,.22),transparent 72%),
+    radial-gradient(42% 58% at 54% 48%,rgba(182,206,232,.18),transparent 74%),
+    radial-gradient(38% 66% at 84% 62%,rgba(202,222,244,.20),transparent 72%);
+  animation:fogDriftRight 46s ease-in-out infinite alternate;
+}
+
+.fog-mid{
+  bottom:0;
+  height:42%;
+  opacity:.58;
+  background:
+    radial-gradient(32% 72% at 12% 68%,rgba(208,226,245,.20),transparent 72%),
+    radial-gradient(36% 66% at 44% 56%,rgba(190,214,238,.20),transparent 70%),
+    radial-gradient(40% 70% at 76% 64%,rgba(212,228,246,.22),transparent 74%);
+  animation:fogDriftLeft 34s ease-in-out infinite alternate;
+}
+
+.fog-tint{
+  position:absolute;
+  inset:auto -20% 0 -20%;
+  height:36%;
+  background:radial-gradient(60% 100% at 50% 100%,var(--ambient),transparent 75%);
+  transition:background .8s ease;
+}
+
+.silhouette{
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:34px;
+  width:100%;
+  height:clamp(110px,20vh,200px);
+  opacity:.95;
+}
+
+#snow{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  display:block;
+}
+
+/* ---------- RAILWAY TRACK & ANIMATED TRAIN ---------- */
+.railway{
+  position:fixed;
+  left:0;
+  right:0;
+  bottom:0;
+  height:92px;
+  z-index:2;
+  pointer-events:none;
+  overflow:hidden;
+}
+
+/* Distant catenary wire */
+.catenary{
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:70px;
+  height:2px;
+  background:linear-gradient(90deg,transparent,rgba(155,180,206,.20) 15%,rgba(155,180,206,.20) 85%,transparent);
+}
+
+.train-wrap{
+  position:absolute;
+  bottom:21px;
+  left:0;
+  width:clamp(248px,32vw,372px);
+  will-change:transform;
+  transform:translate3d(-115%,0,0);
+  animation:trainCross 22s linear infinite;
+  animation-delay:-5s;
+}
+
+body[data-level="SAFE"] .train-wrap{animation-duration:16s}
+body[data-level="WATCH"] .train-wrap{animation-duration:34s}
+body[data-level="ATRISK"] .train-wrap{animation-duration:50s}
+body[data-level="INFO"] .train-wrap{animation-duration:22s}
+
+.train-svg{
+  display:block;
+  width:100%;
+  height:auto;
+  overflow:visible;
+}
+
+/* Headlight beam reacts to fog / risk level */
+.headlight-beam{
+  transform-origin:365px 38px;
+  opacity:.72;
+  transition:opacity .5s ease, fill .5s ease;
+}
+.headlight-core{
+  fill:#f4f9ff;
+  transition:fill .4s ease;
+}
+body[data-level="SAFE"] .headlight-beam{opacity:.88}
+body[data-level="WATCH"] .headlight-beam{
+  opacity:.65;
+  animation:headlightFlickerWatch 3.6s ease-in-out infinite;
+}
+body[data-level="WATCH"] .headlight-core{fill:#ffe09c}
+body[data-level="ATRISK"] .headlight-beam{
+  opacity:.52;
+  animation:headlightFlickerRisk 2.1s steps(12,end) infinite;
+}
+body[data-level="ATRISK"] .headlight-core{fill:#ffb49a}
+
+.tail-lamp{
+  fill:#ff4860;
+  opacity:.78;
+}
+body[data-level="ATRISK"] .tail-lamp{
+  animation:tailPulse 1.1s ease-in-out infinite;
+}
+
+/* Track bed, sleepers & steel rails */
+.track-bed{
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:0;
+  height:24px;
+  background:linear-gradient(180deg,rgba(12,18,28,.95),#05080d 100%);
+  border-top:1px solid rgba(168,195,222,.16);
+}
+.rail-top{
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:20px;
+  height:2px;
+  background:linear-gradient(90deg,rgba(110,136,162,.35),rgba(206,225,244,.65) 50%,rgba(110,136,162,.35));
+  box-shadow:0 0 6px rgba(178,210,242,.22);
+}
+.rail-bottom{
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:11px;
+  height:2.5px;
+  background:linear-gradient(90deg,rgba(82,102,126,.4),rgba(170,194,218,.55) 50%,rgba(82,102,126,.4));
+}
+.sleepers{
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:2px;
+  height:21px;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 18px,
+      rgba(56,64,74,.72) 18px 25px,
+      transparent 25px 38px
+    );
+  transform:perspective(200px) rotateX(48deg);
+  transform-origin:bottom center;
+  opacity:.85;
+}
+
+.fog-front{
+  position:fixed;
+  left:-30%;
+  right:-30%;
+  bottom:-10px;
+  height:88px;
+  z-index:3;
+  pointer-events:none;
+  will-change:transform;
+  opacity:.46;
+  background:
+    radial-gradient(28% 85% at 15% 88%,rgba(218,233,248,.28),transparent 72%),
+    radial-gradient(32% 78% at 50% 94%,rgba(202,220,240,.24),transparent 74%),
+    radial-gradient(30% 82% at 86% 88%,rgba(220,235,249,.26),transparent 72%);
+  animation:fogDriftRight 26s ease-in-out infinite alternate;
+}
+
+/* ---------- MAIN CONTENT LAYOUT ---------- */
+main{
+  position:relative;
+  z-index:4;
+  width:100%;
+  max-width:600px;
+  margin:0 auto;
+  padding:24px 16px 124px;
+}
+
+/* Station Header */
+.hero{
+  margin-bottom:20px;
+}
+
+.eyebrow-row{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px 12px;
+  margin-bottom:8px;
+}
+
+.eyebrow{
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  padding:4px 10px;
+  border-radius:99px;
+  border:1px solid var(--line);
+  background:rgba(10,18,30,.62);
+  font:600 .68rem/1 var(--font-mono);
+  letter-spacing:.12em;
+  text-transform:uppercase;
+  color:var(--tx-soft);
+}
+
+.eyebrow-dot{
+  width:6px;
+  height:6px;
+  border-radius:50%;
+  background:var(--info);
+  box-shadow:0 0 8px var(--info);
+}
+
+.demo-chip{
+  display:none;
+  padding:4px 9px;
+  border-radius:99px;
+  border:1px dashed var(--brass);
+  background:var(--brass-soft);
+  font:600 .66rem/1 var(--font-mono);
+  letter-spacing:.09em;
+  text-transform:uppercase;
+  color:#f0d494;
+}
+body.is-demo .demo-chip{display:inline-flex;align-items:center;gap:5px}
+
+h1{
+  margin:0;
+  font-family:var(--font-display);
+  font-size:clamp(2.65rem,9vw,4rem);
+  font-weight:800;
+  line-height:.94;
+  letter-spacing:.05em;
+  text-transform:uppercase;
+  color:#f4f8fd;
+  text-shadow:0 2px 24px rgba(115,194,255,.18);
+}
+
+h1 small{
+  display:block;
+  margin-top:8px;
+  font-family:var(--font-sans);
+  font-size:clamp(.93rem,2.4vw,1.02rem);
+  font-weight:400;
+  line-height:1.45;
+  letter-spacing:0;
+  text-transform:none;
+  color:var(--mut);
+  max-width:48ch;
+  text-shadow:none;
+}
+
+.track{
+  position:relative;
+  height:8px;
+  margin:16px 0 22px;
+  border-top:1px solid rgba(186,210,235,.22);
+  border-bottom:1px solid rgba(186,210,235,.12);
+  background:repeating-linear-gradient(90deg,rgba(147,169,191,.36) 0 8px,transparent 8px 18px);
+}
+
+.workspace{
+  display:grid;
+  grid-template-columns:1fr;
+  gap:20px;
+  align-items:start;
+}
+
+/* ---------- SHARED CARD ---------- */
+.card{
+  position:relative;
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:var(--radius-card);
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+  box-shadow:
+    0 20px 44px -22px rgba(0,0,0,.75),
+    inset 0 1px 0 rgba(255,255,255,.06);
+}
+
+/* ---------- TICKET-STYLE FORM CARD ---------- */
+#form{
+  padding:0;
+  background:transparent;
+  border:0;
+  border-radius:var(--radius-card);
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+  box-shadow:none;
+  filter:drop-shadow(0 20px 36px rgba(0,0,0,.68));
+  overflow:visible;
+}
+
+.ticket-head{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:10px;
+  padding:12px 18px;
+  border-radius:var(--radius-card) var(--radius-card) 0 0;
+  border:1px solid var(--line);
+  border-bottom:1px dashed var(--line-strong);
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+  background:
+    linear-gradient(90deg,rgba(218,181,112,.12),rgba(115,194,255,.06)),
+    var(--panel);
+}
+
+.ticket-brand{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font:700 .76rem/1 var(--font-display);
+  letter-spacing:.14em;
+  text-transform:uppercase;
+  color:#f0d494;
+}
+
+.ticket-serial{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font:600 .66rem/1 var(--font-mono);
+  letter-spacing:.08em;
+  color:var(--mut);
+}
+
+.ticket-barcode{
+  width:28px;
+  height:14px;
+  border-radius:2px;
+  opacity:.55;
+  background:repeating-linear-gradient(90deg,var(--tx-soft) 0 1.5px,transparent 1.5px 3.5px,var(--tx-soft) 3.5px 5.5px,transparent 5.5px 7px);
+}
+
+.ticket-body{
+  padding:16px 18px 20px;
+  border-left:1px solid var(--line);
+  border-right:1px solid var(--line);
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+  background:var(--panel);
+  -webkit-mask-image:
+    radial-gradient(circle 10px at 0 100%,transparent 9.5px,#000 10px),
+    radial-gradient(circle 10px at 100% 100%,transparent 9.5px,#000 10px);
+  -webkit-mask-composite:source-in;
+  mask-image:
+    radial-gradient(circle 10px at 0 100%,transparent 9.5px,#000 10px),
+    radial-gradient(circle 10px at 100% 100%,transparent 9.5px,#000 10px);
+  mask-composite:intersect;
+}
+
+.field{
+  min-width:0;
+}
+
+.row{
+  display:grid;
+  grid-template-columns:1fr;
+  gap:12px;
+  margin-bottom:12px;
+}
+
+.row-single{
+  margin-bottom:12px;
+}
+
+label{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  font-size:.82rem;
+  font-weight:500;
+  color:var(--tx-soft);
+  margin:0 0 6px;
+}
+
+.opt-tag{
+  flex-shrink:0;
+  padding:2px 6px;
+  border-radius:4px;
+  border:1px dashed rgba(147,169,191,.36);
+  background:rgba(147,169,191,.07);
+  font:600 .62rem/1.15 var(--font-mono);
+  letter-spacing:.07em;
+  text-transform:uppercase;
+  color:var(--mut);
+}
+
+input{
+  width:100%;
+  min-width:0;
+  max-width:100%;
+  min-height:48px;
+  padding:11px 13px;
+  border-radius:11px;
+  border:1px solid var(--line-strong);
+  background:rgba(6,11,19,.72);
+  color:var(--tx);
+  font:500 1rem/1.25 var(--font-sans);
+  transition:border-color .18s ease, box-shadow .18s ease, background .18s ease;
+}
+
+input[inputmode="numeric"]{
+  font-family:var(--font-mono);
+  letter-spacing:.03em;
+}
+
+input::placeholder{
+  color:rgba(147,169,191,.54);
+  font-weight:400;
+  text-transform:none;
+}
+
+input.is-optional{
+  border-style:dashed;
+  border-color:rgba(147,169,191,.30);
+  background:rgba(6,11,19,.46);
+}
+
+input:hover{
+  border-color:rgba(196,220,245,.45);
+}
+
+input:focus{
+  outline:none;
+}
+
+input:focus-visible{
+  outline:2px solid var(--info);
+  outline-offset:2px;
+  border-color:var(--info);
+  background:rgba(8,15,26,.92);
+  box-shadow:0 0 0 4px rgba(115,194,255,.16);
+}
+
+.hint{
+  margin:-4px 0 14px;
+  padding:8px 11px;
+  border-radius:9px;
+  background:rgba(147,169,191,.07);
+  border-left:2px solid rgba(115,194,255,.45);
+  font-size:.8rem;
+  line-height:1.42;
+  color:var(--mut);
+}
+
+/* Ticket tear-line footer */
+.ticket-foot{
+  position:relative;
+  padding:18px 18px 18px;
+  border:1px solid var(--line);
+  border-top:1.5px dashed rgba(196,220,245,.26);
+  border-radius:0 0 var(--radius-card) var(--radius-card);
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+  background:rgba(6,11,18,.86);
+  -webkit-mask-image:
+    radial-gradient(circle 10px at 0 0,transparent 9.5px,#000 10px),
+    radial-gradient(circle 10px at 100% 0,transparent 9.5px,#000 10px);
+  -webkit-mask-composite:source-in;
+  mask-image:
+    radial-gradient(circle 10px at 0 0,transparent 9.5px,#000 10px),
+    radial-gradient(circle 10px at 100% 0,transparent 9.5px,#000 10px);
+  mask-composite:intersect;
+}
+
+.actions{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+
+button{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  min-height:48px;
+  padding:12px 18px;
+  border-radius:12px;
+  border:0;
+  cursor:pointer;
+  font:700 1.05rem/1 var(--font-display);
+  letter-spacing:.08em;
+  text-transform:uppercase;
+  color:#04101c;
+  background:linear-gradient(135deg,#97d4ff 0%,#67baff 100%);
+  box-shadow:0 8px 20px -10px rgba(115,194,255,.65);
+  transition:transform .16s ease, box-shadow .16s ease, filter .16s ease;
+}
+
+button:hover{
+  filter:brightness(1.06);
+  transform:translateY(-1px);
+  box-shadow:0 12px 24px -10px rgba(115,194,255,.78);
+}
+
+button:active{
+  transform:translateY(0);
+}
+
+button:focus-visible{
+  outline:2px solid #fff;
+  outline-offset:3px;
+}
+
+button.ghost{
+  color:var(--tx);
+  background:rgba(255,255,255,.04);
+  border:1px solid var(--line-strong);
+  box-shadow:none;
+}
+
+button.ghost:hover{
+  background:rgba(255,255,255,.09);
+  border-color:rgba(240,212,148,.5);
+  box-shadow:none;
+}
+
+#err{
+  display:none;
+  margin-top:12px;
+  padding:10px 12px;
+  border-radius:10px;
+  border:1px solid rgba(255,90,112,.45);
+  background:rgba(255,90,112,.12);
+  color:#ffc2ca;
+  font-size:.86rem;
+  line-height:1.4;
+}
+
+#err.is-info{
+  border-color:rgba(115,194,255,.45);
+  background:rgba(115,194,255,.10);
+  color:#cde8ff;
+}
+
+/* ---------- STATUS CARD: RAILWAY SIGNAL + DEPARTURE BOARD ---------- */
+#status{
+  display:none;
+  padding:20px 18px 18px;
+  overflow:hidden;
+}
+
+.lvl{--c:var(--info);--cg:var(--info-glow)}
+.lvl.SAFE{--c:var(--safe);--cg:var(--safe-glow)}
+.lvl.WATCH{--c:var(--watch);--cg:var(--watch-glow)}
+.lvl.ATRISK{--c:var(--risk);--cg:var(--risk-glow)}
+.lvl.INFO{--c:var(--info);--cg:var(--info-glow)}
+
+#status::before{
+  content:"";
+  position:absolute;
+  top:0;
+  left:0;
+  right:0;
+  height:4px;
+  background:linear-gradient(90deg,var(--c),rgba(255,255,255,.15) 60%,transparent);
+  box-shadow:0 0 18px var(--cg);
+}
+
+.status-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  margin-bottom:14px;
+}
+
+.signal-group{
+  display:flex;
+  align-items:center;
+  gap:12px;
+}
+
+/* Physical 3-lamp railway signal */
+.signal-post{
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  padding:6px 10px;
+  border-radius:99px;
+  background:linear-gradient(180deg,#1a222d 0%,#0b1018 100%);
+  border:1.5px solid rgba(190,210,232,.22);
+  box-shadow:inset 0 2px 5px rgba(0,0,0,.85),0 2px 10px rgba(0,0,0,.5);
+}
+
+.lamp{
+  position:relative;
+  width:15px;
+  height:15px;
+  border-radius:50%;
+  background:#171d26;
+  border:1px solid rgba(255,255,255,.12);
+  box-shadow:inset 0 1px 3px rgba(0,0,0,.9);
+  transition:background .3s ease, box-shadow .3s ease, opacity .3s ease;
+}
+
+/* Subtle visor arc */
+.lamp::before{
+  content:"";
+  position:absolute;
+  top:-3px;
+  left:-1px;
+  right:-1px;
+  height:6px;
+  border-radius:10px 10px 0 0;
+  border-top:2px solid rgba(8,12,18,.95);
+}
+
+.lvl.ATRISK .lamp-red{
+  background:radial-gradient(circle at 38% 36%,#ffbac3,var(--risk) 52%,#b51e34 100%);
+  box-shadow:0 0 12px var(--risk-glow),0 0 24px rgba(255,90,112,.38);
+  animation:lampPulse 1.5s ease-in-out infinite;
+}
+.lvl.WATCH .lamp-amber{
+  background:radial-gradient(circle at 38% 36%,#fff0b8,var(--watch) 52%,#b87408 100%);
+  box-shadow:0 0 12px var(--watch-glow),0 0 22px rgba(255,190,69,.32);
+  animation:lampPulse 2.6s ease-in-out infinite;
+}
+.lvl.SAFE .lamp-green{
+  background:radial-gradient(circle at 38% 36%,#d0ffea,var(--safe) 52%,#118c58 100%);
+  box-shadow:0 0 12px var(--safe-glow),0 0 22px rgba(53,223,149,.32);
+}
+
+.pill{
+  display:inline-flex;
+  align-items:center;
+  padding:5px 14px;
+  border-radius:99px;
+  font:700 .88rem/1 var(--font-display);
+  letter-spacing:.12em;
+  text-transform:uppercase;
+  color:#04101c;
+  background:var(--c);
+  box-shadow:0 0 18px -2px var(--cg);
+  transition:background .3s ease, box-shadow .3s ease;
+}
+
+.mode-badge{
+  font:600 .66rem/1 var(--font-mono);
+  letter-spacing:.09em;
+  text-transform:uppercase;
+  color:var(--mut);
+  padding:5px 8px;
+  border-radius:6px;
+  border:1px solid var(--line);
+  background:rgba(5,10,18,.55);
+}
+
+.big-wrap{
+  margin:4px 0 16px;
+}
+
+.big-label{
+  font:600 .7rem/1 var(--font-mono);
+  letter-spacing:.14em;
+  text-transform:uppercase;
+  color:var(--mut);
+  margin-bottom:4px;
+}
+
+.big{
+  font-family:var(--font-display);
+  font-size:clamp(3.6rem,14vw,5.4rem);
+  font-weight:800;
+  line-height:.92;
+  letter-spacing:-.01em;
+  font-variant-numeric:tabular-nums;
+  color:var(--c);
+  text-shadow:0 0 28px var(--cg);
+  transform-origin:left center;
+  transition:color .3s ease, text-shadow .3s ease;
+}
+
+.big.is-pop{
+  animation:numPop .42s cubic-bezier(.22,1,.36,1);
+}
+
+#headline{
+  margin-top:8px;
+  font-size:1.05rem;
+  font-weight:500;
+  color:var(--tx);
+  line-height:1.4;
+}
+
+/* Station Departure Board */
+.board{
+  border-radius:14px;
+  background:var(--board);
+  border:1px solid rgba(186,210,235,.16);
+  box-shadow:inset 0 2px 14px rgba(0,0,0,.78);
+  overflow:hidden;
+}
+
+.board-head{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  padding:7px 12px;
+  border-bottom:1px solid rgba(186,210,235,.12);
+  background:linear-gradient(180deg,#121c2a,#0b121c);
+  font:600 .63rem/1 var(--font-mono);
+  letter-spacing:.12em;
+  text-transform:uppercase;
+  color:var(--mut);
+}
+
+#legs{
+  display:flex;
+  flex-direction:column;
+}
+
+.leg{
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  padding:12px;
+  background:
+    repeating-linear-gradient(
+      180deg,
+      rgba(255,255,255,.018) 0 2px,
+      transparent 2px 4px
+    ),
+    var(--board-cell);
+  border-top:1px solid rgba(186,210,235,.11);
+}
+
+.leg:first-child{
+  border-top:0;
+}
+
+.leg.is-flap{
+  animation:flapIn .38s cubic-bezier(.2,.8,.2,1) both;
+}
+.leg:nth-child(2).is-flap{
+  animation-delay:.08s;
+}
+
+.leg-main{
+  min-width:0;
+}
+
+.leg-title{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px 8px;
+  font-weight:600;
+  color:var(--tx);
+  line-height:1.25;
+}
+
+/* Split-flap train number tile */
+.tno{
+  position:relative;
+  display:inline-flex;
+  align-items:center;
+  padding:3px 7px;
+  border-radius:5px;
+  background:linear-gradient(180deg,#1c2738 0%,#101824 50%,#0a1019 51%,#141d2b 100%);
+  border:1px solid rgba(255,204,102,.32);
+  font:700 .86rem/1.1 var(--font-mono);
+  letter-spacing:.06em;
+  color:#ffd166;
+  box-shadow:0 1px 0 rgba(0,0,0,.85);
+}
+
+.tname{
+  font-size:.94rem;
+  color:var(--tx);
+}
+
+.leg-note{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  margin-top:4px;
+  font:500 .76rem/1.2 var(--font-mono);
+  color:var(--mut);
+}
+
+.leg-right{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px 10px;
+  padding-top:6px;
+  border-top:1px dashed rgba(186,210,235,.10);
+  font-family:var(--font-mono);
+}
+
+.delay-badge{
+  font-size:.86rem;
+  font-weight:700;
+  letter-spacing:.02em;
+  font-variant-numeric:tabular-nums;
+}
+
+.late{color:var(--watch)}
+.early{color:var(--safe)}
+.ontime{color:var(--safe)}
+
+.leg-when{
+  display:inline-flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px;
+  font-size:.76rem;
+  color:var(--tx-soft);
+  font-variant-numeric:tabular-nums;
+}
+
+.pf{
+  display:inline-flex;
+  align-items:center;
+  padding:2px 6px;
+  border-radius:4px;
+  background:rgba(115,194,255,.12);
+  border:1px solid rgba(115,194,255,.32);
+  color:#a8daff;
+  font:700 .68rem/1.2 var(--font-mono);
+  letter-spacing:.05em;
+  white-space:nowrap;
+}
+
+.opt,.tip{
+  margin-top:12px;
+  padding:11px 13px;
+  border-radius:11px;
+  font-size:.88rem;
+  line-height:1.45;
+  color:var(--tx-soft);
+  border:1px solid var(--line);
+}
+
+.opt{
+  background:rgba(115,194,255,.08);
+  border-left:3px solid var(--info);
+}
+
+.tip{
+  background:rgba(255,90,112,.09);
+  border-left:3px solid var(--risk);
+}
+
+.meta{
+  margin-top:14px;
+  padding-top:10px;
+  border-top:1px dashed rgba(186,210,235,.16);
+  font:500 .74rem/1.45 var(--font-mono);
+  color:var(--mut);
+}
+
+/* ---------- FOOTER ---------- */
+footer{
+  position:relative;
+  z-index:4;
+  max-width:1100px;
+  margin:0 auto;
+  padding:0 16px 104px;
+  text-align:center;
+  font-size:.78rem;
+  line-height:1.5;
+  color:rgba(165,186,208,.76);
+}
+
+/* ---------- RESPONSIVE ---------- */
+@media (min-width:520px){
+  main{padding:32px 22px 132px}
+  .ticket-head{padding:14px 22px}
+  .ticket-body{padding:18px 22px 20px}
+  .ticket-foot{padding:16px 22px 20px}
+  #status{padding:22px}
+  .row{grid-template-columns:1fr 1fr;gap:14px}
+  .actions{flex-direction:row}
+  .actions button{flex:1}
+  .leg{
+    flex-direction:row;
+    align-items:center;
+    justify-content:space-between;
+    gap:12px;
+    padding:13px 14px;
+  }
+  .leg-right{
+    flex-direction:column;
+    align-items:flex-end;
+    justify-content:center;
+    border-top:0;
+    padding-top:0;
+    text-align:right;
+    flex-shrink:0;
+  }
+  .leg-when{justify-content:flex-end}
+}
+
+@media (min-width:960px){
+  main{
+    max-width:1080px;
+    padding:36px 28px 136px;
+  }
+  .hero{
+    margin-bottom:22px;
+  }
+  body.has-status .workspace{
+    grid-template-columns:minmax(380px,430px) minmax(0,1fr);
+    gap:26px;
+    align-items:start;
+  }
+  body:not(.has-status) .workspace{
+    max-width:540px;
+  }
+  footer{
+    padding-bottom:108px;
+  }
+}
+
+/* ---------- KEYFRAMES ---------- */
+@keyframes fogDriftRight{
+  from{transform:translate3d(-6%,0,0)}
+  to{transform:translate3d(8%,-3%,0)}
+}
+@keyframes fogDriftLeft{
+  from{transform:translate3d(7%,1%,0)}
+  to{transform:translate3d(-7%,-2%,0)}
+}
+@keyframes trainCross{
+  0%{transform:translate3d(-115%,0,0)}
+  100%{transform:translate3d(calc(100vw + 115%),0,0)}
+}
+@keyframes headlightFlickerWatch{
+  0%,100%{opacity:.72}
+  38%{opacity:.52}
+  42%{opacity:.76}
+  70%{opacity:.46}
+  73%{opacity:.68}
+}
+@keyframes headlightFlickerRisk{
+  0%,100%{opacity:.58}
+  12%{opacity:.22}
+  20%{opacity:.64}
+  35%{opacity:.18}
+  42%{opacity:.52}
+  66%{opacity:.15}
+  74%{opacity:.60}
+}
+@keyframes tailPulse{
+  0%,100%{opacity:.95}
+  50%{opacity:.35}
+}
+@keyframes lampPulse{
+  0%,100%{opacity:1}
+  50%{opacity:.72}
+}
+@keyframes numPop{
+  0%{transform:translateY(6px) scale(.96);opacity:.65}
+  55%{transform:translateY(-2px) scale(1.03);opacity:1}
+  100%{transform:translateY(0) scale(1);opacity:1}
+}
+@keyframes flapIn{
+  0%{transform:perspective(420px) rotateX(-14deg);opacity:.25}
+  100%{transform:perspective(420px) rotateX(0deg);opacity:1}
+}
+
+/* ---------- REDUCED MOTION ---------- */
+@media (prefers-reduced-motion:reduce){
+  .fog-layer,
+  .fog-front,
+  .train-wrap,
+  .headlight-beam,
+  .tail-lamp,
+  .lamp,
+  .big.is-pop,
+  .leg.is-flap{
+    animation:none !important;
+  }
+  .train-wrap{
+    transform:translate3d(clamp(16px,14vw,180px),0,0) !important;
+  }
+  button,.card,input,.fog-tint,.headlight-beam,.lamp,.pill,.big{
+    transition:none !important;
+  }
+}
+</style>
+</head>
+<body>
+
+<!-- Layered Winter Fog Night Scene -->
+<div class="scene" aria-hidden="true">
+  <div class="stars"></div>
+  <div class="moon"></div>
+  <div class="fog-layer fog-back"></div>
+
+  <!-- Distant mountain / city / station silhouette with OHE masts -->
+  <svg class="silhouette" viewBox="0 0 1440 200" preserveAspectRatio="xMidYMax slice">
+    <defs>
+      <linearGradient id="hillBack" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#101d2e"/>
+        <stop offset="100%" stop-color="#09111d"/>
+      </linearGradient>
+      <linearGradient id="hillFront" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#0b1421"/>
+        <stop offset="100%" stop-color="#060b13"/>
+      </linearGradient>
+    </defs>
+    <!-- Far Aravalli-style ridges -->
+    <path fill="url(#hillBack)" d="M0,152 L90,126 L185,140 L290,104 L390,132 L485,112 L610,142 L725,96 L830,130 L945,108 L1065,138 L1190,102 L1315,128 L1440,114 L1440,200 L0,200 Z"/>
+    <!-- Mid distant city & station roof silhouette -->
+    <path fill="url(#hillFront)" d="M0,200 L0,164 L48,164 L48,148 L72,148 L72,164 L110,164 L110,140 L126,140 L126,126 L154,126 L154,158 L206,158 L206,142 L238,142 L238,162 L320,162 L320,136 L342,136 L342,160 L410,160 Q455,132 500,160 L535,160 L535,146 L568,146 L568,166 L660,166 L660,142 L688,142 L688,128 L718,128 L718,164 L795,164 L795,146 L840,146 L840,162 L960,162 L960,132 L982,132 L982,158 L1052,158 Q1098,134 1144,158 L1200,158 L1200,138 L1234,138 L1234,162 L1318,162 L1318,144 L1356,144 L1356,160 L1440,160 L1440,200 Z"/>
+    <!-- Faint distant warm sodium lights -->
+    <g fill="#ffcf7d" opacity=".42">
+      <rect x="134" y="138" width="3" height="3"/>
+      <rect x="142" y="144" width="3" height="3"/>
+      <rect x="328" y="146" width="3" height="3"/>
+      <rect x="442" y="152" width="4" height="2"/>
+      <rect x="462" y="152" width="4" height="2"/>
+      <rect x="696" y="138" width="3" height="3"/>
+      <rect x="706" y="145" width="3" height="3"/>
+      <rect x="968" y="142" width="3" height="3"/>
+      <rect x="1088" y="150" width="4" height="2"/>
+      <rect x="1108" y="150" width="4" height="2"/>
+      <rect x="1212" y="148" width="3" height="3"/>
+    </g>
+    <!-- Faint overhead electric catenary masts -->
+    <g stroke="#1b2b3f" stroke-width="2.5" fill="none" opacity=".72">
+      <path d="M180,200 L180,126 M180,132 L206,132"/>
+      <path d="M580,200 L580,126 M580,132 L606,132"/>
+      <path d="M980,200 L980,126 M980,132 L1006,132"/>
+      <path d="M1360,200 L1360,126 M1360,132 L1386,132"/>
+    </g>
+  </svg>
+
+  <div class="fog-layer fog-mid"></div>
+  <div class="fog-tint"></div>
+  <canvas id="snow"></canvas>
+</div>
+
+<!-- Foreground Track & Animated SVG Train -->
+<div class="railway" aria-hidden="true">
+  <div class="catenary"></div>
+  <div class="train-wrap">
+    <svg class="train-svg" viewBox="0 0 480 62">
+      <defs>
+        <linearGradient id="beamGrad" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#f7fbff" stop-opacity=".75"/>
+          <stop offset="35%" stop-color="#cfe5ff" stop-opacity=".26"/>
+          <stop offset="100%" stop-color="#cfe5ff" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="locoBody" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#2c4663"/>
+          <stop offset="65%" stop-color="#17273a"/>
+          <stop offset="100%" stop-color="#0e1927"/>
+        </linearGradient>
+        <linearGradient id="coachBody" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#22364d"/>
+          <stop offset="65%" stop-color="#132131"/>
+          <stop offset="100%" stop-color="#0b1521"/>
+        </linearGradient>
+      </defs>
+
+      <!-- Volumetric headlight cone cutting through winter fog -->
+      <polygon class="headlight-beam" points="366,34 480,10 480,62 366,42" fill="url(#beamGrad)"/>
+
+      <!-- Pantograph -->
+      <g stroke="#6c89a8" stroke-width="1.6" fill="none" opacity=".8">
+        <path d="M326,20 L334,11 L322,6 M326,20 L318,11 L322,6"/>
+        <line x1="315" y1="6" x2="331" y2="6" stroke-width="2"/>
+      </g>
+
+      <!-- Coach 1 (Rear) -->
+      <rect x="10" y="24" width="88" height="27" rx="3" fill="url(#coachBody)" stroke="rgba(180,208,236,.18)" stroke-width="1"/>
+      <rect x="10" y="40" width="88" height="2.5" fill="rgba(218,181,112,.45)"/>
+      <circle class="tail-lamp" cx="11" cy="36" r="2.2"/>
+      <g fill="#ffcf7a" opacity=".78">
+        <rect x="18" y="30" width="8" height="6" rx="1"/>
+        <rect x="30" y="30" width="8" height="6" rx="1"/>
+        <rect x="42" y="30" width="8" height="6" rx="1"/>
+        <rect x="54" y="30" width="8" height="6" rx="1"/>
+        <rect x="66" y="30" width="8" height="6" rx="1"/>
+        <rect x="78" y="30" width="8" height="6" rx="1"/>
+      </g>
+
+      <!-- Coupler -->
+      <rect x="98" y="42" width="6" height="3" fill="#0a111a"/>
+
+      <!-- Coach 2 -->
+      <rect x="104" y="24" width="88" height="27" rx="3" fill="url(#coachBody)" stroke="rgba(180,208,236,.18)" stroke-width="1"/>
+      <rect x="104" y="40" width="88" height="2.5" fill="rgba(218,181,112,.45)"/>
+      <g fill="#ffcf7a" opacity=".82">
+        <rect x="112" y="30" width="8" height="6" rx="1"/>
+        <rect x="124" y="30" width="8" height="6" rx="1"/>
+        <rect x="136" y="30" width="8" height="6" rx="1"/>
+        <rect x="148" y="30" width="8" height="6" rx="1"/>
+        <rect x="160" y="30" width="8" height="6" rx="1"/>
+        <rect x="172" y="30" width="8" height="6" rx="1"/>
+      </g>
+
+      <!-- Coupler -->
+      <rect x="192" y="42" width="6" height="3" fill="#0a111a"/>
+
+      <!-- Coach 3 -->
+      <rect x="198" y="24" width="88" height="27" rx="3" fill="url(#coachBody)" stroke="rgba(180,208,236,.18)" stroke-width="1"/>
+      <rect x="198" y="40" width="88" height="2.5" fill="rgba(218,181,112,.45)"/>
+      <g fill="#ffcf7a" opacity=".88">
+        <rect x="206" y="30" width="8" height="6" rx="1"/>
+        <rect x="218" y="30" width="8" height="6" rx="1"/>
+        <rect x="230" y="30" width="8" height="6" rx="1"/>
+        <rect x="242" y="30" width="8" height="6" rx="1"/>
+        <rect x="254" y="30" width="8" height="6" rx="1"/>
+        <rect x="266" y="30" width="8" height="6" rx="1"/>
+      </g>
+
+      <!-- Coupler -->
+      <rect x="286" y="42" width="6" height="3" fill="#0a111a"/>
+
+      <!-- Locomotive (WAP-7 inspired silhouette) -->
+      <path d="M292,51 L292,24 Q292,20 296,20 L356,20 Q361,20 364,26 L369,37 L369,49 Q369,51 366,51 Z" fill="url(#locoBody)" stroke="rgba(202,226,248,.26)" stroke-width="1"/>
+      <!-- Red stripe accent on locomotive -->
+      <path d="M292,40 L369,40 L369,43 L292,43 Z" fill="#c94356" opacity=".88"/>
+      <!-- Cab windshield -->
+      <path d="M348,25 L358,25 L362,33 L348,33 Z" fill="#ffe1a3" opacity=".85"/>
+      <!-- Side engine room vents -->
+      <g fill="#0e1824" stroke="rgba(180,208,236,.16)" stroke-width=".6">
+        <rect x="303" y="27" width="12" height="8" rx="1"/>
+        <rect x="320" y="27" width="12" height="8" rx="1"/>
+      </g>
+      <!-- Headlight lamp -->
+      <circle class="headlight-core" cx="366" cy="38" r="3"/>
+
+      <!-- Bogies & wheels -->
+      <g fill="#0a111a" stroke="#5b738c" stroke-width="1.2">
+        <circle cx="24" cy="54" r="3.5"/><circle cx="34" cy="54" r="3.5"/>
+        <circle cx="74" cy="54" r="3.5"/><circle cx="84" cy="54" r="3.5"/>
+        <circle cx="118" cy="54" r="3.5"/><circle cx="128" cy="54" r="3.5"/>
+        <circle cx="168" cy="54" r="3.5"/><circle cx="178" cy="54" r="3.5"/>
+        <circle cx="212" cy="54" r="3.5"/><circle cx="222" cy="54" r="3.5"/>
+        <circle cx="262" cy="54" r="3.5"/><circle cx="272" cy="54" r="3.5"/>
+        <circle cx="308" cy="54" r="3.8"/><circle cx="319" cy="54" r="3.8"/>
+        <circle cx="344" cy="54" r="3.8"/><circle cx="355" cy="54" r="3.8"/>
+      </g>
+    </svg>
+  </div>
+  <div class="track-bed"></div>
+  <div class="sleepers"></div>
+  <div class="rail-top"></div>
+  <div class="rail-bottom"></div>
+</div>
+<div class="fog-front" aria-hidden="true"></div>
+
 <main>
-<h1>Fog Mode<small>Two trains home. We watch the first one, so you know if the change still works.</small></h1>
-<div class="track"></div>
+  <header class="hero">
+    <div class="eyebrow-row">
+      <span class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Indian Railways · Fog Watch</span>
+      <span class="demo-chip" aria-label="Sample preview active">Sample Night · Preview</span>
+    </div>
+    <h1>Fog Mode<small>Sleep through the fog, not your connection. Track live delays, platform changes, and your real margin before the next train leaves.</small></h1>
+    <div class="track" aria-hidden="true"></div>
+  </header>
 
-<form id="form" class="card" autocomplete="off">
- <div class="row">
-  <div><label for="train1">First train number</label><input id="train1" name="train1" inputmode="numeric" required placeholder="12413"></div>
-  <div><label for="train2">Second train (optional)</label><input id="train2" name="train2" inputmode="numeric" placeholder="15013"></div>
- </div>
- <div class="row">
-  <div><label for="from">Where you board (optional)</label><input id="from" name="from" placeholder="JP"></div>
-  <div><label for="to">Where you get off (optional)</label><input id="to" name="to" placeholder="last stop"></div>
- </div>
- <div class="hint">Station codes. One train only? Leave the second blank and you get plain delay updates.</div>
- <label for="date">Date you board the first train</label><input id="date" name="date" type="date" required>
- <div class="row">
-  <div><label for="email">Email for alerts</label><input id="email" name="email" type="email" required></div>
-  <div><label for="phone">Phone (optional)</label><input id="phone" name="phone" type="tel"></div>
- </div>
- <button type="submit">Watch my trip</button><button type="button" class="ghost" id="replay">Replay that night</button>
- <div id="err"></div>
-</form>
+  <div class="workspace">
+    <!-- Ticket-style Form Card -->
+    <form id="form" class="card" autocomplete="off">
+      <div class="ticket-head">
+        <span class="ticket-brand">Track Your Journey</span>
+        <span class="ticket-serial"><span>1 or 2 trains</span><span class="ticket-barcode" aria-hidden="true"></span></span>
+      </div>
 
-<section id="status" class="card lvl" aria-live="polite">
- <span class="pill" id="pill"></span>
- <div class="big" id="big"></div><div id="headline"></div>
- <div id="legs"></div>
- <div class="opt" id="opt" hidden></div>
- <div class="tip" id="tip" hidden></div>
- <div class="meta" id="meta"></div>
-</section>
+      <div class="ticket-body">
+        <div class="row">
+          <div class="field">
+            <label for="train1">First train number</label>
+            <input id="train1" name="train1" inputmode="numeric" required placeholder="12413">
+          </div>
+          <div class="field">
+            <label for="train2">Second train <span class="opt-tag">Optional</span></label>
+            <input id="train2" name="train2" class="is-optional" inputmode="numeric" placeholder="15013">
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="field">
+            <label for="from">Boarding station <span class="opt-tag">Optional</span></label>
+            <input id="from" name="from" class="is-optional" list="stations" placeholder="City or code (e.g. Jaipur)">
+          </div>
+          <div class="field">
+            <label for="to">Destination <span class="opt-tag">Optional</span></label>
+            <input id="to" name="to" class="is-optional" list="stations" placeholder="City or code (e.g. Delhi)">
+          </div>
+        </div>
+
+        <datalist id="stations">
+          <option value="Jaipur (JP)">
+          <option value="Old Delhi / Delhi Jn (DLI)">
+          <option value="New Delhi (NDLS)">
+          <option value="Hazrat Nizamuddin (NZM)">
+          <option value="Delhi Cantt (DEC)">
+          <option value="Gurgaon (GGN)">
+          <option value="Alwar (AWR)">
+          <option value="Jaisalmer (JSM)">
+          <option value="Kathgodam (KGM)">
+          <option value="Moradabad (MB)">
+          <option value="Ahmedabad (ADI)">
+          <option value="Sabarmati (SBIB)">
+          <option value="Patna Jn (PNBE)">
+          <option value="Mumbai CSMT (CSMT)">
+          <option value="Mumbai Central (MMCT)">
+          <option value="Howrah (HWH)">
+          <option value="Sealdah (SDAH)">
+          <option value="Bengaluru (SBC)">
+          <option value="Chennai Central (MAS)">
+          <option value="Secunderabad (SC)">
+          <option value="Lucknow (LKO)">
+          <option value="Kanpur Central (CNB)">
+          <option value="Varanasi (BSB)">
+          <option value="Prayagraj (PRYJ)">
+          <option value="Agra Cantt (AGC)">
+          <option value="Bhopal (BPL)">
+          <option value="Nagpur (NGP)">
+          <option value="Pune (PUNE)">
+          <option value="Surat (ST)">
+          <option value="Vadodara (BRC)">
+          <option value="Jodhpur (JU)">
+          <option value="Chandigarh (CDG)">
+          <option value="Amritsar (ASR)">
+        </datalist>
+
+        <div class="hint">Enter a city name or IRCTC code (like Jaipur, Old Delhi, or DLI). Taking just one train? Leave the second blank for delay &amp; ETA updates.</div>
+
+        <div class="row-single">
+          <label for="date">Boarding date (first train)</label>
+          <input id="date" name="date" type="date" required>
+        </div>
+
+        <div class="row" style="margin-bottom:0">
+          <div class="field">
+            <label for="email">Email for alerts</label>
+            <input id="email" name="email" type="email" required placeholder="you@example.com">
+          </div>
+          <div class="field">
+            <label for="phone">Phone <span class="opt-tag">Optional</span></label>
+            <input id="phone" name="phone" class="is-optional" type="tel" placeholder="+91 98765 43210">
+          </div>
+        </div>
+      </div>
+
+      <div class="ticket-foot">
+        <div class="actions">
+          <button type="submit">Watch my trip</button>
+          <button type="button" class="ghost" id="replay">Replay that night</button>
+        </div>
+        <div id="err" role="alert"></div>
+      </div>
+    </form>
+
+    <!-- Status Card: Railway Signal + Departure Board -->
+    <section id="status" class="card lvl" aria-live="polite">
+      <div class="status-top">
+        <div class="signal-group">
+          <div class="signal-post" aria-hidden="true">
+            <span class="lamp lamp-red"></span>
+            <span class="lamp lamp-amber"></span>
+            <span class="lamp lamp-green"></span>
+          </div>
+          <span class="pill" id="pill"></span>
+        </div>
+        <span class="mode-badge" id="modeBadge" aria-hidden="true">STATUS</span>
+      </div>
+
+      <div class="big-wrap">
+        <div class="big-label" id="bigLabel">Spare minutes</div>
+        <div class="big" id="big" aria-live="off"></div>
+        <div id="headline"></div>
+      </div>
+
+      <div class="board">
+        <div class="board-head" aria-hidden="true">
+          <span>Train / Station</span>
+          <span>Delay · Time · PF</span>
+        </div>
+        <div id="legs"></div>
+      </div>
+
+      <div class="opt" id="opt" hidden></div>
+      <div class="tip" id="tip" hidden></div>
+      <div class="meta" id="meta"></div>
+    </section>
+  </div>
 </main>
+
+<footer>
+  Built for WinterHacks 2026 on AWS. Train data from RailRadar. Replay uses recorded runs from 17 Dec 2026.
+</footer>
+
 <script>
 const $=id=>document.getElementById(id);
 const API=window.FOG_API||"";                 // the web Lambda sets this; empty = same address
 const demo=location.protocol==="file:"||location.search.includes("demo");
-let tripId=null,timer=null;
-const late=m=>m>0?`<span class="late">${m} min late</span>`:m<0?`<span class="early">${-m} min early</span>`:"on time";
+const reducedMotion=window.matchMedia("(prefers-reduced-motion: reduce)");
+let tripId=null,timer=null,lastMetric=null,numAnim=null;
+
+const esc=v=>String(v==null?"":v).replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[ch]));
+const late=m=>m>0?`<span class="delay-badge late">${m} min late</span>`:m<0?`<span class="delay-badge early">${-m} min early</span>`:`<span class="delay-badge ontime">on time</span>`;
 const cls=l=>l==="AT RISK"?"ATRISK":l;
 
+function formatBig(s){
+  return s.spare==null?(s.delay1>0?"+"+s.delay1+" min":"On time"):(s.spare>0?"+":"")+s.spare+" min";
+}
+
+function animateBig(el,targetNum,finalText){
+  if(numAnim){cancelAnimationFrame(numAnim);numAnim=null;}
+  el.setAttribute("aria-label",finalText);
+  el.classList.remove("is-pop");
+  if(reducedMotion.matches||targetNum==null||lastMetric==null||lastMetric===targetNum){
+    el.textContent=finalText;
+    if(!reducedMotion.matches&&lastMetric!==targetNum){
+      void el.offsetWidth;
+      el.classList.add("is-pop");
+    }
+    lastMetric=targetNum;
+    return;
+  }
+  const startVal=lastMetric;
+  const delta=targetNum-startVal;
+  const duration=460;
+  const t0=performance.now();
+  lastMetric=targetNum;
+  void el.offsetWidth;
+  el.classList.add("is-pop");
+  const tick=now=>{
+    const p=Math.min(1,(now-t0)/duration);
+    const eased=1-Math.pow(1-p,3);
+    if(p>=1){
+      el.textContent=finalText;
+      numAnim=null;
+      return;
+    }
+    const cur=Math.round(startVal+delta*eased);
+    el.textContent=(cur>0?"+":"")+cur+" min";
+    numAnim=requestAnimationFrame(tick);
+  };
+  numAnim=requestAnimationFrame(tick);
+}
+
+function legHTML(t){
+  const label=String(t.label||"");
+  const m=label.match(/^(\d{4,6})\s+(.*)$/);
+  const title=m
+    ?`<span class="tno">${esc(m[1])}</span><span class="tname">${esc(m[2])}</span>`
+    :`<span class="tname">${esc(label)}</span>`;
+  const when=t.when?`<span>${esc(t.when)}</span>`:"";
+  const pf=t.platform?`<span class="pf">PF ${esc(t.platform)}</span>`:"";
+  const note=t.note?`<div class="leg-note">${esc(t.note)}</div>`:"";
+  return `<div class="leg is-flap"><div class="leg-main"><div class="leg-title">${title}</div>${note}</div><div class="leg-right">${late(t.delay)}<div class="leg-when">${when}${pf}</div></div></div>`;
+}
+
 function render(s){
- $("status").style.display="block";
- $("status").className="card lvl "+cls(s.level);
- $("pill").textContent=s.level==="INFO"?"UPDATE":s.level;
- $("big").textContent=s.spare==null?(s.delay1>0?"+"+s.delay1+" min":"On time"):(s.spare>0?"+":"")+s.spare+" min";
- $("headline").textContent=s.headline;
- $("legs").innerHTML=[s.train1,s.train2].filter(Boolean).map(t=>
-  `<div class="leg"><div><b>${t.label}</b><span>${t.note||""}</span></div><div style="text-align:right">${late(t.delay)}<br><span>${t.when||""}${t.platform?" · platform "+t.platform:""}</span></div></div>`).join("");
- $("opt").hidden=!s.option; if(s.option)$("opt").textContent="Next option: "+s.option+" (scheduled, you need a valid ticket)";
- $("tip").hidden=s.level!=="AT RISK";
- $("tip").textContent="If your tickets are linked as a connecting journey, you may be able to claim a refund. Check IRCTC.";
- $("meta").textContent=`Last sighting ${s.age} min ago${s.stale?" (old data, level will not improve)":""} · next check ${s.next_check} · ${s.sim?"replay of that night":"live"}`;
+  const levelClass=cls(s.level);
+  document.body.classList.add("has-status");
+  document.body.dataset.level=levelClass;
+  $("status").style.display="block";
+  $("status").className="card lvl "+levelClass;
+  $("pill").textContent=s.level==="INFO"?"UPDATE":s.level;
+  const mb=$("modeBadge");
+  if(mb)mb.textContent=s.sim?"REPLAY":"LIVE";
+  const bl=$("bigLabel");
+  if(bl)bl.textContent=s.spare==null?"Current delay":"Connection margin";
+  const metric=s.spare==null?(s.delay1>0?s.delay1:null):s.spare;
+  animateBig($("big"),metric,formatBig(s));
+  $("headline").textContent=s.headline;
+  $("legs").innerHTML=[s.train1,s.train2].filter(Boolean).map(legHTML).join("");
+  $("opt").hidden=!s.option;
+  if(s.option)$("opt").textContent="Next option: "+s.option+" (scheduled, you need a valid ticket)";
+  $("tip").hidden=s.level!=="AT RISK";
+  $("tip").textContent="If your tickets are linked as a connecting journey, you may be able to claim a refund. Check IRCTC.";
+  $("meta").textContent=`Updated ${s.age} min ago${s.stale?" (older reading — status will not improve)":""} · next check ${s.next_check} · ${s.sim?"recorded run":"live"}`;
 }
 
 const DEMO=[
@@ -103,23 +1529,144 @@ const DEMO=[
   train2:{label:"12413 Galta Dham Pooja SF",delay:0,when:"leaves 05:40",platform:2,note:"Jaipur"}}];
 
 async function poll(){
- if(demo){let i=poll.i=((poll.i||0)+1)%DEMO.length;return render(DEMO[i]);}
- try{const r=await fetch(`${API}/api/status?trip=${tripId}`);render(await r.json());}
- catch(e){$("err").style.display="block";$("err").textContent="Data unavailable right now. We will keep trying.";}
+  if(demo){let i=poll.i=((poll.i??-1)+1)%DEMO.length;return render(DEMO[i]);}
+  try{
+    const r=await fetch(`${API}/api/status?trip=${encodeURIComponent(tripId)}`);
+    if(!r.ok)throw new Error("HTTP "+r.status);
+    $("err").style.display="none";
+    $("err").className="";
+    render(await r.json());
+  }catch(e){
+    $("err").className="";
+    $("err").style.display="block";
+    $("err").textContent="Live updates are paused right now. We will keep trying.";
+  }
 }
-function start(){clearInterval(timer);poll();timer=setInterval(poll,demo?3500:5000);}
+
+function start(){clearInterval(timer);poll();timer=setInterval(poll,demo?3500:5500);}
 
 $("form").addEventListener("submit",async e=>{
- e.preventDefault();$("err").style.display="none";
- if(demo){poll.i=-1;return start();}
- const body=Object.fromEntries(new FormData(e.target));
- try{const r=await fetch(`${API}/api/trip`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-  const j=await r.json();if(!r.ok)throw new Error(j.error||"error");tripId=j.trip;start();}
- catch(x){$("err").style.display="block";$("err").textContent="Could not start: "+x.message;}
+  e.preventDefault();$("err").style.display="none";$("err").className="";
+  if(demo){poll.i=-1;return start();}
+  const body=Object.fromEntries(new FormData(e.target));
+  try{
+    const r=await fetch(`${API}/api/trip`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const j=await r.json();
+    if(!r.ok){
+      const msg=j.error||"Something went wrong. Please try again.";
+      $("err").className=msg.startsWith("No recorded data")?"is-info":"";
+      $("err").style.display="block";
+      $("err").textContent=msg;
+      return;
+    }
+    tripId=j.trip;
+    start();
+  }catch(x){
+    $("err").className="";
+    $("err").style.display="block";
+    $("err").textContent=x.message||"Something went wrong. Please try again.";
+  }
 });
+
 $("replay").addEventListener("click",async()=>{
- if(demo){poll.i=-1;return start();}
- if(!tripId)tripId="demo";
- await fetch(`${API}/api/replay`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({trip:tripId})});start();
+  $("err").style.display="none";$("err").className="";
+  if(demo){poll.i=-1;return start();}
+  if(!tripId)tripId="demo";
+  try{
+    const r=await fetch(`${API}/api/replay`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({trip:tripId})});
+    if(!r.ok)throw new Error("HTTP "+r.status);
+    start();
+  }catch(x){
+    $("err").className="";
+    $("err").style.display="block";
+    $("err").textContent="Could not restart the replay right now. Please try again.";
+  }
 });
-</script></body></html>
+
+/* Lightweight falling snow canvas (capped count, paused when hidden, respects reduced motion) */
+(function initSnow(){
+  const canvas=$("snow");
+  if(!canvas)return;
+  const ctx=canvas.getContext("2d");
+  if(!ctx)return;
+  let w=0,h=0,raf=null,resizeTimer=null,flakes=[];
+
+  function makeFlake(randomY){
+    const far=Math.random()<0.62;
+    return {
+      x:Math.random()*w,
+      y:randomY?Math.random()*h:-8,
+      r:far?0.8+Math.random()*0.9:1.6+Math.random()*1.5,
+      vy:far?0.24+Math.random()*0.30:0.52+Math.random()*0.48,
+      vx:far?0.08+Math.random()*0.14:0.18+Math.random()*0.26,
+      phase:Math.random()*Math.PI*2,
+      alpha:far?0.18+Math.random()*0.26:0.32+Math.random()*0.32
+    };
+  }
+
+  function resize(){
+    const dpr=Math.min(window.devicePixelRatio||1,2);
+    w=window.innerWidth;
+    h=window.innerHeight;
+    canvas.width=Math.floor(w*dpr);
+    canvas.height=Math.floor(h*dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    const target=w<640?44:82;
+    if(flakes.length>target)flakes.length=target;
+    while(flakes.length<target)flakes.push(makeFlake(true));
+  }
+
+  function drawFrame(step){
+    ctx.clearRect(0,0,w,h);
+    ctx.fillStyle="#e6f1fc";
+    for(let i=0;i<flakes.length;i++){
+      const f=flakes[i];
+      if(step){
+        f.phase+=0.012;
+        f.y+=f.vy;
+        f.x+=f.vx+Math.sin(f.phase)*0.22;
+        if(f.y>h+6){f.y=-6;f.x=Math.random()*w;}
+        if(f.x>w+6)f.x=-6;
+      }
+      ctx.globalAlpha=f.alpha;
+      ctx.beginPath();
+      ctx.arc(f.x,f.y,f.r,0,Math.PI*2);
+      ctx.fill();
+    }
+    ctx.globalAlpha=1;
+  }
+
+  function loop(){
+    if(document.hidden||reducedMotion.matches){raf=null;return;}
+    drawFrame(true);
+    raf=requestAnimationFrame(loop);
+  }
+
+  function sync(){
+    if(raf){cancelAnimationFrame(raf);raf=null;}
+    if(reducedMotion.matches){
+      drawFrame(false);
+    }else if(!document.hidden){
+      raf=requestAnimationFrame(loop);
+    }
+  }
+
+  resize();
+  sync();
+  window.addEventListener("resize",()=>{
+    clearTimeout(resizeTimer);
+    resizeTimer=setTimeout(()=>{resize();if(reducedMotion.matches)drawFrame(false);},160);
+  },{passive:true});
+  document.addEventListener("visibilitychange",sync);
+  if(reducedMotion.addEventListener)reducedMotion.addEventListener("change",sync);
+})();
+
+/* Auto-start cycling sample cards in demo mode (file:// or ?demo) */
+if(demo){
+  document.body.classList.add("is-demo");
+  poll.i=-1;
+  start();
+}
+</script>
+</body>
+</html>
