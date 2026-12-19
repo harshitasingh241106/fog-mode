@@ -326,6 +326,7 @@ def handle(event, env, table, sns):
 
     cfg, folder = load_config(table, trip_id), data_dir(env)
     env_mode = env.get("DATA_MODE", "replay")
+    send_emails = str(env.get("SEND_EMAILS", "")).strip().lower() == "true"
     # Never allow a trip config to escalate a replay-only Lambda into live API calls.
     mode = "replay" if env_mode != "live" or cfg.get("mode") == "replay" else "live"
     state, memory = load_state(table, trip_id)
@@ -342,13 +343,15 @@ def handle(event, env, table, sns):
         src = build_source(cfg, mode, folder, env)
     except TrainCancelled as err:
         if not memory["cancelled"]:
-            publish(sns, env["TOPIC_ARN"], trip_id, cancelled(str(err).replace(" is cancelled", ""), trip_id))
+            if send_emails:
+                publish(sns, env["TOPIC_ARN"], trip_id, cancelled(str(err).replace(" is cancelled", ""), trip_id))
             memory["cancelled"] = True
             save_state(table, trip_id, state, memory)
         return {"trip": trip_id, "status": "cancelled"}
     except DataUnavailable:
         if not memory["outage"]:
-            publish(sns, env["TOPIC_ARN"], trip_id, unavailable(trip_id))
+            if send_emails:
+                publish(sns, env["TOPIC_ARN"], trip_id, unavailable(trip_id))
             memory["outage"] = True
             save_state(table, trip_id, state, memory)
         return {"trip": trip_id, "status": "data unavailable"}
@@ -380,7 +383,7 @@ def handle(event, env, table, sns):
         next_check = now + timedelta(minutes=cfg["step"])
 
         if reading["seen_at"].isoformat() != memory["last_seen"]:
-            if update(state, level, now, stale=reading["stale"]):
+            if update(state, level, now, stale=reading["stale"]) and send_emails:
                 publish(sns, env["TOPIC_ARN"], trip_id, compose({
                     "level": state.level, "station": stop1["stationName"],
                     "train1": f"{src.run1.train} {src.run1.name}", "train2": f"{src.run2.train} {src.run2.name}",

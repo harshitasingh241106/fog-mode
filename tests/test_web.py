@@ -260,6 +260,34 @@ class WebAndHandlerTests(unittest.TestCase):
         }), env, table, invoker)
         self.assertEqual(bad["statusCode"], 400)
 
+    def test_send_emails_flag_controls_sns_while_always_saving_card(self):
+        cfg = {
+            "pk": "TRIP#demo", "sk": "CONFIG",
+            "train1": "12413", "date1": "2026-12-17",
+            "train2": "15013", "date2": "2026-12-17",
+            "change": "DLI", "mct": 10, "step": 15,
+        }
+        # Default off (SEND_EMAILS unset or "false") -> no SNS publish, card saved.
+        table_off, sns_off = FakeTable(), FakeSNS()
+        table_off.put_item(cfg)
+        res_off = handle({"trip_id": "demo"}, {"DATA_MODE": "replay", "TOPIC_ARN": "t"}, table_off, sns_off)
+        self.assertFalse(res_off["emailed"])
+        self.assertEqual(len(sns_off.outbox), 0)
+        self.assertIn("card", table_off.items[("TRIP#demo", "STATE")])
+
+        # Explicitly enabled (SEND_EMAILS="true") -> SNS publish happens, card saved.
+        table_on, sns_on = FakeTable(), FakeSNS()
+        table_on.put_item(cfg)
+        res_on = handle(
+            {"trip_id": "demo"},
+            {"DATA_MODE": "replay", "TOPIC_ARN": "t", "SEND_EMAILS": "true"},
+            table_on,
+            sns_on,
+        )
+        self.assertTrue(res_on["emailed"])
+        self.assertEqual(len(sns_on.outbox), 1)
+        self.assertIn("card", table_on.items[("TRIP#demo", "STATE")])
+
 
 if __name__ == "__main__":
     unittest.main()

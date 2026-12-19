@@ -648,6 +648,13 @@ button.ghost:hover{
   box-shadow:none;
 }
 
+.replay-note{
+  margin-top:8px;
+  text-align:center;
+  font-size:.76rem;
+  color:var(--mut);
+}
+
 #err{
   display:none;
   margin-top:12px;
@@ -1104,6 +1111,14 @@ footer{
   100%{transform:perspective(420px) rotateX(0deg);opacity:1}
 }
 
+.is-changed{
+  animation:valueFlash .55s ease-out;
+}
+@keyframes valueFlash{
+  0%{filter:brightness(1.45);transform:translateY(-1px)}
+  100%{filter:brightness(1);transform:translateY(0)}
+}
+
 /* ---------- REDUCED MOTION ---------- */
 @media (prefers-reduced-motion:reduce){
   .fog-layer,
@@ -1113,6 +1128,7 @@ footer{
   .tail-lamp,
   .lamp,
   .big.is-pop,
+  .is-changed,
   .leg.is-flap{
     animation:none !important;
   }
@@ -1388,8 +1404,9 @@ footer{
       <div class="ticket-foot">
         <div class="actions">
           <button type="submit">Watch my trip</button>
-          <button type="button" class="ghost" id="replay">Replay that night</button>
+          <button type="button" class="ghost" id="replay">Play demo night</button>
         </div>
+        <div class="replay-note">Plays back a recorded night (17 Dec 2026)</div>
         <div id="err" role="alert"></div>
       </div>
     </form>
@@ -1448,13 +1465,24 @@ function formatBig(s){
   return s.spare==null?(s.delay1>0?"+"+s.delay1+" min":"On time"):(s.spare>0?"+":"")+s.spare+" min";
 }
 
+function pulseIfChanged(el,nextText){
+  if(!el||el.textContent===nextText)return false;
+  el.textContent=nextText;
+  if(!reducedMotion.matches){
+    el.classList.remove("is-changed");
+    void el.offsetWidth;
+    el.classList.add("is-changed");
+  }
+  return true;
+}
+
 function animateBig(el,targetNum,finalText){
   if(numAnim){cancelAnimationFrame(numAnim);numAnim=null;}
   el.setAttribute("aria-label",finalText);
-  el.classList.remove("is-pop");
   if(reducedMotion.matches||targetNum==null||lastMetric==null||lastMetric===targetNum){
-    el.textContent=finalText;
+    if(el.textContent!==finalText)el.textContent=finalText;
     if(!reducedMotion.matches&&lastMetric!==targetNum){
+      el.classList.remove("is-pop");
       void el.offsetWidth;
       el.classList.add("is-pop");
     }
@@ -1466,6 +1494,7 @@ function animateBig(el,targetNum,finalText){
   const duration=460;
   const t0=performance.now();
   lastMetric=targetNum;
+  el.classList.remove("is-pop");
   void el.offsetWidth;
   el.classList.add("is-pop");
   const tick=now=>{
@@ -1489,35 +1518,68 @@ function legHTML(t){
   const title=m
     ?`<span class="tno">${esc(m[1])}</span><span class="tname">${esc(m[2])}</span>`
     :`<span class="tname">${esc(label)}</span>`;
-  const when=t.when?`<span>${esc(t.when)}</span>`:"";
-  const pf=t.platform?`<span class="pf">Platform ${esc(t.platform)}</span>`:"";
-  const note=t.note?`<div class="leg-note">${esc(t.note)}</div>`:"";
-  return `<div class="leg is-flap"><div class="leg-main"><div class="leg-title">${title}</div>${note}</div><div class="leg-right">${late(t.delay)}<div class="leg-when">${when}${pf}</div></div></div>`;
+  const delayText=t.delay>0?`${t.delay} min late`:t.delay<0?`${-t.delay} min early`:"on time";
+  const delayCls=t.delay>0?"late":t.delay<0?"early":"ontime";
+  return `<div class="leg" data-label="${esc(label)}"><div class="leg-main"><div class="leg-title">${title}</div><div class="leg-note"${t.note?"":" hidden"}>${esc(t.note||"")}</div></div><div class="leg-right"><span class="delay-badge ${delayCls}">${delayText}</span><div class="leg-when"><span class="leg-when-time"${t.when?"":" hidden"}>${esc(t.when||"")}</span><span class="pf"${t.platform?"":" hidden"}>${t.platform?"Platform "+esc(t.platform):""}</span></div></div></div>`;
+}
+
+function renderLegs(trains){
+  const container=$("legs");
+  const existing=container.children;
+  const sameShape=existing.length===trains.length&&trains.every((t,i)=>existing[i].dataset.label===String(t.label||""));
+  if(!sameShape){
+    container.innerHTML=trains.map(legHTML).join("");
+    return;
+  }
+  trains.forEach((t,i)=>{
+    const row=existing[i];
+    const noteEl=row.querySelector(".leg-note");
+    const nextNote=String(t.note||"");
+    if(noteEl){noteEl.hidden=!nextNote;if(noteEl.textContent!==nextNote)noteEl.textContent=nextNote;}
+    const delayEl=row.querySelector(".delay-badge");
+    const delayText=t.delay>0?`${t.delay} min late`:t.delay<0?`${-t.delay} min early`:"on time";
+    const delayCls="delay-badge "+(t.delay>0?"late":t.delay<0?"early":"ontime");
+    if(delayEl){delayEl.className=delayCls;pulseIfChanged(delayEl,delayText);}
+    const whenEl=row.querySelector(".leg-when-time");
+    const nextWhen=String(t.when||"");
+    if(whenEl){whenEl.hidden=!nextWhen;pulseIfChanged(whenEl,nextWhen);}
+    const pfEl=row.querySelector(".pf");
+    const nextPf=t.platform?"Platform "+String(t.platform):"";
+    if(pfEl){pfEl.hidden=!nextPf;pulseIfChanged(pfEl,nextPf);}
+  });
 }
 
 function render(s){
   const levelClass=cls(s.level);
   document.body.classList.add("has-status");
-  document.body.dataset.level=levelClass;
-  $("status").style.display="block";
-  $("status").className="card lvl "+levelClass;
-  $("pill").textContent=s.level==="INFO"?"UPDATE":s.level;
+  if(document.body.dataset.level!==levelClass)document.body.dataset.level=levelClass;
+  const statusEl=$("status");
+  if(statusEl.style.display!=="block")statusEl.style.display="block";
+  const nextStatusCls="card lvl "+levelClass;
+  if(statusEl.className!==nextStatusCls)statusEl.className=nextStatusCls;
+  pulseIfChanged($("pill"),s.level==="INFO"?"UPDATE":s.level);
   const mb=$("modeBadge");
-  if(mb)mb.textContent=s.sim?"REPLAY":"LIVE";
+  if(mb){const nextMode=s.sim?"REPLAY":"LIVE";if(mb.textContent!==nextMode)mb.textContent=nextMode;}
   const bl=$("bigLabel");
-  if(bl)bl.textContent=s.spare==null?"Current delay":"Connection margin";
+  if(bl){const nextLabel=s.spare==null?"Current delay":"Connection margin";if(bl.textContent!==nextLabel)bl.textContent=nextLabel;}
   const metric=s.spare==null?(s.delay1>0?s.delay1:null):s.spare;
   animateBig($("big"),metric,formatBig(s));
-  $("headline").textContent=s.headline;
-  $("legs").innerHTML=[s.train1,s.train2].filter(Boolean).map(legHTML).join("");
-  $("opt").hidden=!s.option;
-  if(s.option)$("opt").textContent="Next option: "+s.option+" (scheduled, you need a valid ticket)";
-  $("tip").hidden=s.level!=="AT RISK";
-  $("tip").innerHTML='If you booked your tickets as linked PNRs on <a href="https://www.irctc.co.in/nget/train-search" target="_blank" rel="noopener noreferrer">IRCTC</a>, you may be able to claim a refund.';
+  pulseIfChanged($("headline"),String(s.headline||""));
+  renderLegs([s.train1,s.train2].filter(Boolean));
+  const optEl=$("opt");
+  optEl.hidden=!s.option;
+  if(s.option)pulseIfChanged(optEl,"Next option: "+s.option+" (scheduled, you need a valid ticket)");
+  const tipEl=$("tip");
+  tipEl.hidden=s.level!=="AT RISK";
+  if(!tipEl.dataset.ready){
+    tipEl.innerHTML='If you booked your tickets as linked PNRs on <a href="https://www.irctc.co.in/nget/train-search" target="_blank" rel="noopener noreferrer">IRCTC</a>, you may be able to claim a refund.';
+    tipEl.dataset.ready="1";
+  }
   const ageText=`last sighting ${s.age} min ago${s.stale?" (older reading — status will not improve)":""}`;
-  $("meta").textContent=s.sim
+  const nextMeta=s.sim
     ?`Replay clock ${s.clock||s.next_check} · ${ageText} · next check ${s.next_check}`
     :`Last sighting ${s.age} min ago${s.stale?" (older reading — status will not improve)":""} · next check ${s.next_check} · live`;
+  if($("meta").textContent!==nextMeta)$("meta").textContent=nextMeta;
 }
 
 const DEMO=[
