@@ -21,7 +21,7 @@ from fogmode.replay import ReplaySource, Run, TrainCancelled, list_runs, sample_
 from fogmode.risk import AlertState, assess, update
 
 IST = timezone(timedelta(hours=5, minutes=30))
-MEMORY = ("last_seen", "sim_now", "cancelled", "outage", "card", "updated_at", "ticks", "finished", "live_refreshes")
+MEMORY = ("last_seen", "last_seen2", "sim_now", "cancelled", "outage", "card", "updated_at", "ticks", "finished", "live_refreshes")
 DEFAULT_MAX_LIVE_CALLS = 100
 DEFAULT_DAILY_LIVE_CALLS = 20
 DEFAULT_MAX_REPLAY_TICKS = 40
@@ -355,13 +355,14 @@ def _hhmm(iso_str):
 
 def build_card(level, spare, delay1, stop1, run1, arrival, arrived, age, stale,
                next_check, sim, stop2=None, run2=None, delay2=None, departure=None,
-               option=None, headline=None, clock=None):
+               option=None, headline=None, clock=None, need=10):
     """Build the JSON status card expected by web/index.html (never includes email/phone)."""
     option_text = None
     if option:
         when, number, name = option
         option_text = f"{number} {name} from {stop1['stationName']} at {when}"
     train2_card = None
+    breakdown = None
     if stop2 is not None and run2 is not None and departure is not None:
         train2_card = {
             "label": f"{run2.train} {run2.name}",
@@ -371,10 +372,13 @@ def build_card(level, spare, delay1, stop1, run1, arrival, arrived, age, stale,
             "platform": str(stop2["platform"]) if stop2.get("platform") else None,
             "note": stop2["stationName"],
         }
+        gap = int((departure - arrival).total_seconds() // 60)
+        breakdown = f"{gap} min between trains ({arrival.strftime('%H:%M')} to {departure.strftime('%H:%M')}); {need} min needed to change"
     sched1 = _hhmm(stop1.get("scheduledArrival") or stop1.get("scheduledDeparture"))
     return {
         "level": level,
         "spare": None if spare is None else int(round(spare)),
+        "breakdown": breakdown,
         "headline": headline if headline is not None else _headline(level),
         "delay1": int(delay1),
         "train1": {
@@ -554,7 +558,10 @@ def handle(event, env, table, sns):
         else:
             arrival = datetime.fromisoformat(stop1["scheduledArrival"]) + timedelta(minutes=reading["d1"])
         departure = datetime.fromisoformat(stop2["scheduledDeparture"]) + timedelta(minutes=reading["d2"])
-        age = max(0, int((now - reading["seen_at"]).total_seconds() // 60))
+        seen1_at = reading["seen_at"]
+        seen2_at = reading.get("seen_at2")
+        oldest_seen = min((t for t in (seen1_at, seen2_at) if t is not None), default=seen1_at)
+        age = max(0, int((now - oldest_seen).total_seconds() // 60))
         dest_code = cfg.get("to") or (src.run2.stops[-1]["stationCode"] if src.run2.stops else None)
         live_verify = None
         if mode == "live" and (state.level == "AT RISK" or level == "AT RISK"):
@@ -586,7 +593,9 @@ def handle(event, env, table, sns):
         )
         next_check = now + timedelta(minutes=cfg["step"])
 
-        if reading["seen_at"].isoformat() != memory["last_seen"]:
+        seen1_iso = seen1_at.isoformat() if seen1_at else None
+        seen2_iso = seen2_at.isoformat() if seen2_at else None
+        if seen1_iso != memory["last_seen"] or seen2_iso != memory["last_seen2"]:
             if update(state, level, now, stale=reading["stale"]) and send_emails:
                 publish(sns, env["TOPIC_ARN"], trip_id, compose({
                     "level": state.level, "station": stop1["stationName"],
@@ -599,7 +608,8 @@ def handle(event, env, table, sns):
                     "option": option,
                 }))
                 sent = True
-            memory["last_seen"] = reading["seen_at"].isoformat()
+            memory["last_seen"] = seen1_iso
+            memory["last_seen2"] = seen2_iso
 
         card_level = state.level or level
         memory["card"] = build_card(
@@ -607,7 +617,7 @@ def handle(event, env, table, sns):
             stop1=stop1, run1=src.run1, arrival=arrival, arrived=reading["arrived"],
             age=age, stale=reading["stale"], next_check=next_check, sim=mode != "live",
             stop2=stop2, run2=src.run2, delay2=reading["d2"], departure=departure,
-            option=option, clock=now,
+            option=option, clock=now, need=cfg["mct"],
         )
     if mode != "live":
         memory["sim_now"] = (now + timedelta(minutes=cfg["step"])).isoformat()

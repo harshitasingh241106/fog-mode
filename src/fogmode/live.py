@@ -59,11 +59,14 @@ class LiveSource(ReplaySource):
     def __init__(self, reply1, reply2, change_code):
         super().__init__(Run(reply1), Run(reply2), change_code)
         self.updated_at = datetime.fromisoformat(reply1["data"]["lastUpdatedAt"])
+        raw_u2 = reply2["data"].get("lastUpdatedAt")
+        self.updated_at2 = datetime.fromisoformat(raw_u2) if raw_u2 else None
         self.api_delay = reply1["data"].get("delayMinutes")
 
     def read(self, now):
         reading = super().read(now) or {
             "d1": self.api_delay or 0, "d2": 7, "seen_at": self.updated_at,
+            "seen_at2": self.updated_at2,
             "remaining_km": self.total_km, "arrived": False, "stale": False}
         if not reading["arrived"]:
             # Use the API's forecast for the change station when it has one.
@@ -74,5 +77,7 @@ class LiveSource(ReplaySource):
         if forecast2 is not None:              # API's number for train 2 beats our guess
             reading["d2"] = forecast2
         reading["seen_at"] = self.updated_at   # new data = new sighting
-        reading["stale"] = now - self.updated_at > STALE_AFTER
+        reading["seen_at2"] = self.updated_at2
+        oldest = min(t for t in (self.updated_at, self.updated_at2) if t is not None)
+        reading["stale"] = now - oldest > STALE_AFTER
         return reading

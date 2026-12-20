@@ -78,7 +78,7 @@ PHONE_RE = re.compile(r"^[+\d\s\-()]{7,20}$")
 TRIP_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 ALLOWED_CARD_FIELDS = (
-    "level", "spare", "headline", "delay1",
+    "level", "spare", "breakdown", "headline", "delay1",
     "train1", "train2", "option", "age", "stale", "clock", "next_check", "sim",
 )
 ALLOWED_LEG_FIELDS = ("label", "delay", "sched", "when", "platform", "note")

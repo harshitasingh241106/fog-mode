@@ -404,6 +404,65 @@ class WebAndHandlerTests(unittest.TestCase):
         self.assertEqual(cfg["change"], "JP")
         self.assertEqual(cfg["date2"], today.isoformat())
 
+    def test_train2_independent_freshness_and_older_age_staleness(self):
+        from fogmode.handler import IST
+        from fogmode.live import LiveSource
+
+        now = datetime(2026, 12, 20, 12, 0, tzinfo=IST)
+        fresh = (now - timedelta(minutes=2)).isoformat()
+        stale_t2 = (now - timedelta(minutes=25)).isoformat()
+        r1 = {"data": {
+            "trainNumber": "12205", "trainName": "T1", "lastUpdatedAt": fresh, "delayMinutes": 0,
+            "route": [{"stationCode": "JP", "stationName": "Jaipur", "isHalt": True, "sequence": 1,
+                       "distance": 100, "scheduledArrival": "2026-12-20T12:40:00+05:30", "delayArrival": 0}],
+        }}
+        r2 = {"data": {
+            "trainNumber": "15013", "trainName": "T2", "lastUpdatedAt": stale_t2,
+            "route": [{"stationCode": "JP", "stationName": "Jaipur", "isHalt": True, "sequence": 1,
+                       "scheduledDeparture": "2026-12-20T13:00:00+05:30", "delayDeparture": 0}],
+        }}
+        src = LiveSource(r1, r2, "JP")
+        reading = src.read(now)
+        # Even though Train 1 is 2 min old, Train 2 is 25 min old -> overall reading is stale.
+        self.assertTrue(reading["stale"])
+        self.assertEqual(reading["seen_at2"].isoformat(), stale_t2)
+
+        # In handler: if Train 1 timestamp is unchanged but Train 2 timestamp advances, update() still runs.
+        table, sns = FakeTable(), FakeSNS()
+        today_str = datetime.now(IST).date().isoformat()
+        table.put_item({
+            "pk": "TRIP#t2test", "sk": "CONFIG",
+            "train1": "12205", "date1": today_str,
+            "train2": "15013", "date2": today_str,
+            "change": "JP", "mode": "live", "mct": 10, "step": 15,
+        })
+        now_live = datetime.now(IST)
+        t1_ts = (now_live - timedelta(minutes=2)).isoformat()
+        t2_ts1 = (now_live - timedelta(minutes=5)).isoformat()
+        t2_ts2 = (now_live - timedelta(minutes=1)).isoformat()
+
+        def make_cache(train, ts, delay_key, delay_val, sched_key, sched_val):
+            return {
+                "pk": f"CACHE#{train}#{today_str}", "sk": "LIVE",
+                "fetched_at": datetime.now(timezone.utc).isoformat(),
+                "payload": json.dumps({"data": {
+                    "trainNumber": train, "trainName": f"Train {train}", "lastUpdatedAt": ts,
+                    "route": [{"stationCode": "JP", "stationName": "Jaipur", "isHalt": True,
+                               "sequence": 1, "distance": 100, sched_key: sched_val, delay_key: delay_val}],
+                }}),
+            }
+
+        table.put_item(make_cache("12205", t1_ts, "delayArrival", 20, "scheduledArrival", f"{today_str}T12:40:00+05:30"))
+        table.put_item(make_cache("15013", t2_ts1, "delayDeparture", 20, "scheduledDeparture", f"{today_str}T13:00:00+05:30"))
+        env = {"DATA_MODE": "live", "LIVE_ENABLED": "true", "RAILRADAR_API_KEY": "dummy", "TOPIC_ARN": "t"}
+        res1 = handle({"trip_id": "t2test"}, env, table, sns)
+        self.assertEqual(res1["level"], "WATCH")
+
+        # Keep Train 1's timestamp identical, but advance Train 2's timestamp with 0 delay -> escalates to AT RISK.
+        table.put_item(make_cache("15013", t2_ts2, "delayDeparture", 0, "scheduledDeparture", f"{today_str}T13:00:00+05:30"))
+        res2 = handle({"trip_id": "t2test"}, env, table, sns)
+        self.assertEqual(res2["level"], "AT RISK")
+
 
 if __name__ == "__main__":
     unittest.main()

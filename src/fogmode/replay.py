@@ -126,28 +126,30 @@ class ReplaySource:
         return None
 
     def _d2(self, now):
-        """Delay of train 2 at the change station, as far as we know at `now`.
+        """Delay and observation timestamp of train 2 at the change station at `now`.
 
         Its real departure once it has left; else how late it is running
         already (if it started before the change station); else a default.
         """
         if self.dep2 and self.dep2[0] <= now:
-            return self.dep2[1]
+            return self.dep2[1], self.dep2[0]
         seen = [o for o in self.obs2 if o.time <= now]
-        return seen[-1].delay if seen else DEFAULT_D2
+        if seen:
+            return seen[-1].delay, seen[-1].time
+        return DEFAULT_D2, None
 
     def read(self, now):
         """What a traveller could have known at `now` (a timezone-aware datetime).
 
         Returns None before the first sighting, else a dict with d1, d2,
-        remaining_km, seen_at (time of the sighting), arrived and stale.
+        remaining_km, seen_at (train 1), seen_at2 (train 2 or None), arrived and stale.
         Replay data has no freshness history, so stale is always False.
         """
         seen = [o for o in self.obs if o.time <= now]
         if not seen:
             return None
         last = seen[-1]
-        d2 = self._d2(now)
-        return {"d1": last.delay, "d2": d2, "seen_at": last.time,
+        d2, seen_at2 = self._d2(now)
+        return {"d1": last.delay, "d2": d2, "seen_at": last.time, "seen_at2": seen_at2,
                 "remaining_km": max(0.0, self.total_km - last.km),
                 "arrived": last.code == self.change, "stale": False}
