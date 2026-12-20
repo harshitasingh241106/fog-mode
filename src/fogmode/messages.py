@@ -31,34 +31,56 @@ def compose(c):
     need (minutes to change), spare, age (minutes), stale, next_check, option.
     """
     change = int((c["departure"] - c["arrival"]).total_seconds() // 60)
+    spare = f"{c['spare']:+.0f} min"
     lines = [
-        HEADLINE[c["level"]],
-        "",
-        f"{c['train1']}: {_late(c['delay1'])}. "
-        f"{'Arrived' if c['arrived'] else 'Expected'} at {c['station']} "
-        f"{_time(c['arrival'])}{_platform(c['platform1'])}.",
-        f"{c['train2']}: leaves {_time(c['departure'])}{_platform(c['platform2'])}"
-        f"{' (running ' + _late(c['delay2']) + ')' if c['delay2'] > 0 else ''}.",
-        f"Time to change: {change} min (you need {c['need']}). Spare: {c['spare']:+.0f} min.",
-        f"Last sighting {c['age']} min ago"
-        f"{'; older than 20 min, so the level will not improve' if c['stale'] else ''}."
-        f" Next check {_time(c['next_check'])}.",
+        f"[{c['level']}] {HEADLINE[c['level']].split(': ', 1)[-1]}",
+        f"EXTRA TIME TO CATCH TRAIN 2: {spare} (transfer window {change} min, {c['need']} min needed)",
+        f"INTERCHANGE: {c['station']}",
+        "----------------------------------------",
+        f"Train 1: {c['train1']}",
+        f"  Status: {_late(c['delay1'])} | "
+        f"{'Arrived' if c['arrived'] else 'Expected'} {_time(c['arrival'])}{_platform(c['platform1'])}",
+        f"Train 2: {c['train2']}",
+        f"  Status: {'running ' + _late(c['delay2']) if c['delay2'] > 0 else 'on time'} | "
+        f"Leaves {_time(c['departure'])}{_platform(c['platform2'])}",
     ]
-    if c["level"] == "AT RISK" and c["option"]:
-        when, number, name = c["option"]
-        lines.append(f"Next option: {number} {name} from {c['station']} at {when} "
-                     "(scheduled; you need a valid ticket).")
-    subject = f"Fog Mode {c['level']}: {c['train1'].split()[0]} to {c['train2'].split()[0]} at {c['station']}"
+    if c["level"] == "AT RISK":
+        lines.append("----------------------------------------")
+        if c["option"]:
+            when, number, name = c["option"]
+            lines.append(f"NEXT OPTION: {number} {name}")
+            lines.append(f"  Departs {c['station']} at {when} (scheduled; valid ticket required)")
+        lines.append(
+            "IRCTC TIP: If you booked your tickets as linked PNRs on IRCTC, "
+            "you may be able to claim a refund (https://www.irctc.co.in/nget/train-search)."
+        )
+    lines.extend([
+        "----------------------------------------",
+        f"Last sighting: {c['age']} min ago"
+        f"{' (older than 20 min; status will not improve)' if c['stale'] else ''} | "
+        f"Next check: {_time(c['next_check'])} IST | Source: RailRadar",
+    ])
+    subject = f"Fog Mode [{c['level']}] {spare} | {c['train1'].split()[0]} to {c['train2'].split()[0]} at {c['station']}"
     return subject[:100], "\n".join(lines)
 
 
 def cancelled(train, trip):
-    return (f"Fog Mode: {train} is cancelled",
-            f"{train} is cancelled, so the connection on trip {trip} cannot be made. "
-            "Check the railway's alternatives.")
+    return (
+        f"Fog Mode [CANCELLED] {train}",
+        "\n".join([
+            f"[CANCELLED] {train} has been cancelled.",
+            f"The planned connection on trip {trip} cannot be made.",
+            "----------------------------------------",
+            "Please check Indian Railways / IRCTC for alternate services and refund options.",
+        ]),
+    )
 
 
 def unavailable(trip):
-    return ("Fog Mode: data unavailable",
-            f"Train data for trip {trip} is unavailable right now. "
-            "The alert level is unchanged. We will keep trying.")
+    return (
+        "Fog Mode [DATA UNAVAILABLE]",
+        "\n".join([
+            f"Live train data for trip {trip} is temporarily unavailable.",
+            "Your current alert level is unchanged, and monitoring will continue automatically.",
+        ]),
+    )
