@@ -7,10 +7,11 @@ DynamoDB:     TRIP#<id> / CONFIG  what to watch: train1, date1, train2, date2, c
                                   optional mct (default 10) and step (default 15 minutes)
               TRIP#<id> / STATE   what we remember between checks
 """
+import gzip
 import json
 import math
 import os
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -217,11 +218,85 @@ def replay_clock(src, memory, step):
     return now, now > src.obs[-1].time + timedelta(minutes=2 * step)
 
 
-def next_option(folder, change, earliest, exclude):
-    """The next other recorded train that leaves `change` after `earliest`.
+_TIMETABLE_CACHE = {}
 
-    Compares clock times. If nothing leaves later the same day, the earliest
-    departure of the following day is returned, marked "next day".
+
+def load_timetable(folder):
+    """Load and cache the compressed all-India static schedule index (data/timetable.json.gz)."""
+    path = Path(folder) / "timetable.json.gz"
+    key = str(path)
+    if key not in _TIMETABLE_CACHE:
+        if not path.is_file():
+            _TIMETABLE_CACHE[key] = {}
+        else:
+            with gzip.open(path, "rt", encoding="utf-8") as fh:
+                _TIMETABLE_CACHE[key] = json.load(fh)
+    return _TIMETABLE_CACHE[key]
+
+
+def _parse_hhmm(hhmm):
+    if not hhmm or len(hhmm) < 5 or hhmm == "None":
+        return None
+    try:
+        return time(int(hhmm[:2]), int(hhmm[3:5]))
+    except ValueError:
+        return None
+
+
+def _timetable_candidates(folder, change, earliest, exclude, dest=None):
+    """Find static schedule candidates leaving `change` for `dest` sorted by earliest arrival."""
+    timetable = load_timetable(folder)
+    if not timetable:
+        return []
+    earliest_t = earliest.astimezone(IST).time()
+    after, overnight = [], []
+    for train, info in timetable.items():
+        if train in exclude or not isinstance(info, list) or len(info) < 2:
+            continue
+        name, stops = info[0], info[1]
+        c_idx = None
+        dep_t = None
+        c_day = 1
+        for i, st in enumerate(stops):
+            if st[0] == change:
+                dep_t = _parse_hhmm(st[1])
+                c_day = int(st[3] or 1)
+                c_idx = i
+                break
+        if c_idx is None or dep_t is None:
+            continue
+
+        sort_arr_mins = dep_t.hour * 60 + dep_t.minute
+        if dest:
+            d_stop = None
+            for st in stops[c_idx + 1:]:
+                if st[0] == dest:
+                    d_stop = st
+                    break
+            if d_stop is None:
+                continue
+            arr_t = _parse_hhmm(d_stop[2] or d_stop[1])
+            if arr_t is not None:
+                d_day = int(d_stop[3] or c_day)
+                sort_arr_mins = (d_day - c_day) * 1440 + arr_t.hour * 60 + arr_t.minute
+
+        item = (sort_arr_mins, dep_t, c_day, train, name)
+        if dep_t >= earliest_t:
+            after.append(item)
+        else:
+            overnight.append(item)
+
+    after.sort(key=lambda x: (x[0], x[1]))
+    overnight.sort(key=lambda x: (x[0], x[1]))
+    return [(False, *x[1:]) for x in after] + [(True, *x[1:]) for x in overnight]
+
+
+def next_option(folder, change, earliest, exclude, dest=None, live_verify=None):
+    """Find the next train from `change` (to `dest` if known) after `earliest`.
+
+    Checks recorded runs in `data/` first (for replay fidelity), then searches the
+    static all-India timetable (`timetable.json.gz`). In live mode when `live_verify`
+    is supplied, verifies only the top 1-2 candidates against RailRadar.
     """
     after, overnight = None, None
     for train, day in list_runs(folder):
@@ -244,7 +319,23 @@ def next_option(folder, change, earliest, exclude):
         return after[0].strftime("%H:%M"), after[1], after[2]
     if overnight:
         return overnight[0].strftime("%H:%M") + " next day", overnight[1], overnight[2]
-    return None
+
+    candidates = _timetable_candidates(folder, change, earliest, exclude, dest=dest)
+    if not candidates:
+        return None
+
+    if live_verify is not None:
+        base_date = earliest.astimezone(IST).date()
+        for is_next_day, dep_t, c_day, train, name in candidates[:2]:
+            dep_date = base_date + timedelta(days=1 if is_next_day else 0)
+            start_date = dep_date - timedelta(days=max(0, c_day - 1))
+            verified = live_verify(train, start_date, change, dep_t, is_next_day)
+            if verified is not None:
+                return verified
+
+    is_next_day, dep_t, _, train, name = candidates[0]
+    suffix = " next day" if is_next_day else ""
+    return dep_t.strftime("%H:%M") + suffix, train, name
 
 
 def publish(sns, topic, trip_id, message):
@@ -464,8 +555,35 @@ def handle(event, env, table, sns):
             arrival = datetime.fromisoformat(stop1["scheduledArrival"]) + timedelta(minutes=reading["d1"])
         departure = datetime.fromisoformat(stop2["scheduledDeparture"]) + timedelta(minutes=reading["d2"])
         age = max(0, int((now - reading["seen_at"]).total_seconds() // 60))
-        option = next_option(folder, cfg["change"], arrival + timedelta(minutes=cfg["mct"]),
-                             {src.run1.train, src.run2.train})
+        dest_code = cfg.get("to") or (src.run2.stops[-1]["stationCode"] if src.run2.stops else None)
+        live_verify = None
+        if mode == "live" and (state.level == "AT RISK" or level == "AT RISK"):
+            api_key = env.get("RAILRADAR_API_KEY", "")
+
+            def _verify_candidate(c_train, c_start, c_change, c_dep_t, is_next_day):
+                try:
+                    c_run = Run(fetch_live_cached(table, c_train, c_start, api_key, env))
+                    if c_run.cancelled:
+                        return None
+                    c_stop = c_run.stop(c_change)
+                    delay_min = c_stop.get("delayDeparture") or 0
+                    if c_stop.get("scheduledDeparture"):
+                        actual_dep = datetime.fromisoformat(c_stop["scheduledDeparture"]) + timedelta(minutes=delay_min)
+                        when_s = actual_dep.astimezone(IST).strftime("%H:%M")
+                    else:
+                        when_s = c_dep_t.strftime("%H:%M")
+                    if is_next_day:
+                        when_s += " next day"
+                    return when_s, c_run.train, c_run.name
+                except (DataUnavailable, PermissionError, KeyError, ValueError):
+                    return None
+
+            live_verify = _verify_candidate
+
+        option = next_option(
+            folder, cfg["change"], arrival + timedelta(minutes=cfg["mct"]),
+            {src.run1.train, src.run2.train}, dest=dest_code, live_verify=live_verify,
+        )
         next_check = now + timedelta(minutes=cfg["step"])
 
         if reading["seen_at"].isoformat() != memory["last_seen"]:

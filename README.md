@@ -87,7 +87,7 @@ flowchart LR
 ## Repository Structure
 
 ```text
-├── data/                # Recorded RailRadar runs from 17 Dec 2026 (12205, 12413, 15013)
+├── data/                # Recorded 17 Dec 2026 runs + 5,208-train static timetable (timetable.json.gz)
 ├── docs/                # Demo and live-test screenshots
 ├── scripts/dry_run.py   # Offline CLI replay helper
 ├── src/fogmode/         # risk.py, replay.py, live.py, messages.py, handler.py, web.py
@@ -99,12 +99,12 @@ flowchart LR
 
 ## Data, Credits & Limitations
 
-- **Train Data**: Powered by the **[RailRadar API](https://railradar.in)**.
+- **Train Data**: Live/recorded status powered by the **[RailRadar API](https://railradar.in)**; all-India static schedule index (`data/timetable.json.gz`, 5,208 trains) built from the open **[DataMeet Indian Railways](https://github.com/datameet/railways)** dataset.
 - **Recorded Replay Data**: Three runs captured on **17 Dec 2026** (within the WinterHacks event window) in `data/`. Replay is a *reconstructed replay of observed times* — it never peeks at future stops. *(An early commit held three Dec 14/15 captures for reference only; those were removed in `817c756` and are not used.)*
 - **AI Tools Used**: **Claude** and **Antigravity** (architecture, implementation, UI design, and testing).
 - **Limitations**:
   - Both Lambdas use the account's existing `PowerUserRole` for hackathon speed; production would use a least-privilege IAM role.
   - Public demo runs in replay mode by default (`LIVE_ENABLED=false` when not testing) to protect the 500/month RailRadar free quota.
   - SNS delivers emails to the confirmed demo subscriber; multi-user alerts in production would use Amazon SES or per-trip SNS filter policies.
-  - Alternate train suggestions scan recorded runs in `data/` and do not imply ticket availability.
+  - Alternate train suggestions combine a static timetable index (`data/timetable.json.gz`, 5,208 trains) with top-2 live verification (when live mode is on) and do not imply ticket availability.
   - Supports up to two trains (one interchange) in v1.

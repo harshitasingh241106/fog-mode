@@ -330,6 +330,40 @@ class WebAndHandlerTests(unittest.TestCase):
         # Raw IP must never be stored in DynamoDB.
         self.assertNotIn("203.0.113.9", json.dumps(list(table.items.keys())))
 
+    def test_static_timetable_next_option_and_top2_live_verify(self):
+        import gzip
+        import tempfile
+        from fogmode.handler import IST, next_option
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            # No recorded .json runs here -> falls back to timetable.json.gz.
+            # Train A leaves earlier (11:00) but arrives later (18:00); Train B leaves 11:30 and arrives 16:00.
+            tt = {
+                "11111": ["Slow Exp", [["JP", "11:00", "10:50", 1], ["DLI", "18:05", "18:00", 1]]],
+                "22222": ["Fast SF", [["JP", "11:30", "11:25", 1], ["DLI", "16:05", "16:00", 1]]],
+            }
+            with gzip.open(tmp_path / "timetable.json.gz", "wt", encoding="utf-8") as fh:
+                json.dump(tt, fh)
+
+            earliest = datetime(2026, 12, 20, 10, 30, tzinfo=IST)
+            # Sorted by earliest arrival at DLI -> picks 22222 (16:00) first.
+            opt = next_option(tmp_path, "JP", earliest, set(), dest="DLI")
+            self.assertEqual(opt, ("11:30", "22222", "Fast SF"))
+
+            # If live_verify says top-1 (22222) is cancelled (returns None), falls back to top-2 (11111).
+            checked = []
+
+            def fake_verify(train, start_date, change, dep_t, is_next_day):
+                checked.append(train)
+                if train == "22222":
+                    return None
+                return ("11:12", train, "Slow Exp")
+
+            opt2 = next_option(tmp_path, "JP", earliest, set(), dest="DLI", live_verify=fake_verify)
+            self.assertEqual(checked, ["22222", "11111"])
+            self.assertEqual(opt2, ("11:12", "11111", "Slow Exp"))
+
 
 if __name__ == "__main__":
     unittest.main()
