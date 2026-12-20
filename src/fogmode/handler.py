@@ -458,8 +458,10 @@ def handle(event, env, table, sns):
         level, spare = assess(src.scheduled_gap, reading["d1"], reading["d2"],
                               reading["remaining_km"], cfg["mct"])
         stop1, stop2 = src.run1.stop(cfg["change"]), src.run2.stop(cfg["change"])
-        arrival = reading["seen_at"] if reading["arrived"] else (
-            datetime.fromisoformat(stop1["scheduledArrival"]) + timedelta(minutes=reading["d1"]))
+        if reading["arrived"] and stop1.get("actualArrival"):
+            arrival = datetime.fromisoformat(stop1["actualArrival"])
+        else:
+            arrival = datetime.fromisoformat(stop1["scheduledArrival"]) + timedelta(minutes=reading["d1"])
         departure = datetime.fromisoformat(stop2["scheduledDeparture"]) + timedelta(minutes=reading["d2"])
         age = max(0, int((now - reading["seen_at"]).total_seconds() // 60))
         option = next_option(folder, cfg["change"], arrival + timedelta(minutes=cfg["mct"]),

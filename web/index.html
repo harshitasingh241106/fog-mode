@@ -1543,7 +1543,7 @@ function validPlatform(p){
   return s;
 }
 
-function legHTML(t){
+function legHTML(t,hideNote){
   const label=String(t.label||"");
   const m=label.match(/^(\d{4,6})\s+(.*)$/);
   const title=m
@@ -1552,29 +1552,31 @@ function legHTML(t){
   const delayText=t.delay>0?`${t.delay} min late`:t.delay<0?`${-t.delay} min early`:"on time";
   const delayCls=t.delay>0?"late":t.delay<0?"early":"ontime";
   const pf=validPlatform(t.platform);
-  const schedText=t.sched?`sched ${t.sched} →`:"";
-  return `<div class="leg" data-label="${esc(label)}"><div class="leg-main"><div class="leg-title">${title}</div><div class="leg-note"${t.note?"":" hidden"}>${esc(t.note||"")}</div></div><div class="leg-right"><span class="delay-badge ${delayCls}">${delayText}</span><div class="leg-when"><span class="leg-sched"${schedText?"":" hidden"}>${esc(schedText)}</span><span class="leg-when-time"${t.when?"":" hidden"}>${esc(t.when||"")}</span><span class="pf"${pf?"":" hidden"}>${pf?"Platform "+esc(pf):""}</span></div></div></div>`;
+  const note=hideNote?"":String(t.note||"");
+  const schedText=t.sched&&t.delay?`was ${t.sched} →`:"";
+  return `<div class="leg" data-label="${esc(label)}"><div class="leg-main"><div class="leg-title">${title}</div><div class="leg-note"${note?"":" hidden"}>${esc(note)}</div></div><div class="leg-right"><span class="delay-badge ${delayCls}">${delayText}</span><div class="leg-when"><span class="leg-sched"${schedText?"":" hidden"}>${esc(schedText)}</span><span class="leg-when-time"${t.when?"":" hidden"}>${esc(t.when||"")}</span><span class="pf"${pf?"":" hidden"}>${pf?"Platform "+esc(pf):""}</span></div></div></div>`;
 }
 
 function renderLegs(trains){
   const container=$("legs");
+  const hideNote=trains.length>1;
   const existing=container.children;
   const sameShape=existing.length===trains.length&&trains.every((t,i)=>existing[i].dataset.label===String(t.label||""));
   if(!sameShape){
-    container.innerHTML=trains.map(legHTML).join("");
+    container.innerHTML=trains.map(t=>legHTML(t,hideNote)).join("");
     return;
   }
   trains.forEach((t,i)=>{
     const row=existing[i];
     const noteEl=row.querySelector(".leg-note");
-    const nextNote=String(t.note||"");
+    const nextNote=hideNote?"":String(t.note||"");
     if(noteEl){noteEl.hidden=!nextNote;if(noteEl.textContent!==nextNote)noteEl.textContent=nextNote;}
     const delayEl=row.querySelector(".delay-badge");
     const delayText=t.delay>0?`${t.delay} min late`:t.delay<0?`${-t.delay} min early`:"on time";
     const delayCls="delay-badge "+(t.delay>0?"late":t.delay<0?"early":"ontime");
     if(delayEl){delayEl.className=delayCls;pulseIfChanged(delayEl,delayText);}
     const schedEl=row.querySelector(".leg-sched");
-    const nextSched=t.sched?`sched ${t.sched} →`:"";
+    const nextSched=t.sched&&t.delay?`was ${t.sched} →`:"";
     if(schedEl){schedEl.hidden=!nextSched;if(schedEl.textContent!==nextSched)schedEl.textContent=nextSched;}
     const whenEl=row.querySelector(".leg-when-time");
     const nextWhen=String(t.when||"");
@@ -1598,7 +1600,7 @@ function render(s){
   const mb=$("modeBadge");
   if(mb){const nextMode=s.sim?"DEMO · RECORDED":"LIVE";if(mb.textContent!==nextMode)mb.textContent=nextMode;}
   const bl=$("bigLabel");
-  if(bl){const nextLabel=s.spare==null?"Current delay":"Buffer after 10 min change";if(bl.textContent!==nextLabel)bl.textContent=nextLabel;}
+  if(bl){const nextLabel=s.spare==null?"Current delay":"Extra time to catch train 2";if(bl.textContent!==nextLabel)bl.textContent=nextLabel;}
   const boardLeft=$("boardLeft");
   if(boardLeft){
     const ch=s.train2&&s.train1&&s.train1.note?"Change at "+s.train1.note:"Train / Station";
