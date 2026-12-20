@@ -41,7 +41,7 @@ Standard rail apps only show raw delay numbers. They leave passengers doing ment
 Open https://lifb33gxzgkhrheev5nb75hegi0drhdd.lambda-url.ap-southeast-2.on.aws/
 
 ### 1. Instant Walkthrough (`Play demo night`)
-Click **Play demo night** on the live site (or watch the **[Demo Video](YOUTUBE_VIDEO_LINK_HERE)**) to see a reconstructed replay of **12205 -> 15013** changing at **Ajmer Jn (`AII`)** on **17 Dec 2026** move through **`WATCH` -> `AT RISK` -> `SAFE`**, showing the next scheduled train and IRCTC linked-PNR tip.
+Click **Play demo night** on the live site (or watch the **[Demo Video](https://youtu.be/4btvONbqLgE)**) to see a reconstructed replay of **12205 -> 15013** changing at **Ajmer Jn (`AII`)** on **17 Dec 2026** move through **`WATCH` -> `AT RISK` -> `SAFE`**, showing the next scheduled train and IRCTC linked-PNR tip.
 
 ### 2. Check Your Own Journey (`Watch my trip`)
 1. **First train number** *(required)*: 4 to 6 digit train number (e.g. `12205` or `12413`).
