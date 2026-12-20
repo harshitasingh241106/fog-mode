@@ -648,10 +648,18 @@ button.ghost:hover{
   box-shadow:none;
 }
 
+.action-col{
+  display:flex;
+  flex-direction:column;
+  flex:1;
+  min-width:0;
+}
+
 .replay-note{
-  margin-top:8px;
+  margin-top:6px;
   text-align:center;
-  font-size:.76rem;
+  font-size:.71rem;
+  line-height:1.25;
   color:var(--mut);
 }
 
@@ -958,6 +966,11 @@ button:disabled{
   font-variant-numeric:tabular-nums;
 }
 
+.leg-sched{
+  color:var(--mut);
+  font-size:.72rem;
+}
+
 .pf{
   display:inline-flex;
   align-items:center;
@@ -1028,8 +1041,8 @@ footer{
   .ticket-foot{padding:16px 22px 20px}
   #status{padding:22px}
   .row{grid-template-columns:1fr 1fr;gap:14px}
-  .actions{flex-direction:row}
-  .actions button{flex:1}
+  .actions{flex-direction:row;align-items:flex-start}
+  .actions button{width:100%}
   .leg{
     flex-direction:row;
     align-items:center;
@@ -1409,10 +1422,14 @@ footer{
 
       <div class="ticket-foot">
         <div class="actions">
-          <button type="submit">Watch my trip</button>
-          <button type="button" class="ghost" id="replay">Play demo night</button>
+          <div class="action-col">
+            <button type="submit">Watch my trip</button>
+          </div>
+          <div class="action-col">
+            <button type="button" class="ghost" id="replay">Play demo night</button>
+            <div class="replay-note">Recorded 17 Dec 2026 run</div>
+          </div>
         </div>
-        <div class="replay-note">Plays back a recorded night (17 Dec 2026) — no live API calls</div>
         <div id="err" role="alert"></div>
       </div>
     </form>
@@ -1535,7 +1552,8 @@ function legHTML(t){
   const delayText=t.delay>0?`${t.delay} min late`:t.delay<0?`${-t.delay} min early`:"on time";
   const delayCls=t.delay>0?"late":t.delay<0?"early":"ontime";
   const pf=validPlatform(t.platform);
-  return `<div class="leg" data-label="${esc(label)}"><div class="leg-main"><div class="leg-title">${title}</div><div class="leg-note"${t.note?"":" hidden"}>${esc(t.note||"")}</div></div><div class="leg-right"><span class="delay-badge ${delayCls}">${delayText}</span><div class="leg-when"><span class="leg-when-time"${t.when?"":" hidden"}>${esc(t.when||"")}</span><span class="pf"${pf?"":" hidden"}>${pf?"Platform "+esc(pf):""}</span></div></div></div>`;
+  const schedText=t.sched?`sched ${t.sched} →`:"";
+  return `<div class="leg" data-label="${esc(label)}"><div class="leg-main"><div class="leg-title">${title}</div><div class="leg-note"${t.note?"":" hidden"}>${esc(t.note||"")}</div></div><div class="leg-right"><span class="delay-badge ${delayCls}">${delayText}</span><div class="leg-when"><span class="leg-sched"${schedText?"":" hidden"}>${esc(schedText)}</span><span class="leg-when-time"${t.when?"":" hidden"}>${esc(t.when||"")}</span><span class="pf"${pf?"":" hidden"}>${pf?"Platform "+esc(pf):""}</span></div></div></div>`;
 }
 
 function renderLegs(trains){
@@ -1555,6 +1573,9 @@ function renderLegs(trains){
     const delayText=t.delay>0?`${t.delay} min late`:t.delay<0?`${-t.delay} min early`:"on time";
     const delayCls="delay-badge "+(t.delay>0?"late":t.delay<0?"early":"ontime");
     if(delayEl){delayEl.className=delayCls;pulseIfChanged(delayEl,delayText);}
+    const schedEl=row.querySelector(".leg-sched");
+    const nextSched=t.sched?`sched ${t.sched} →`:"";
+    if(schedEl){schedEl.hidden=!nextSched;if(schedEl.textContent!==nextSched)schedEl.textContent=nextSched;}
     const whenEl=row.querySelector(".leg-when-time");
     const nextWhen=String(t.when||"");
     if(whenEl){whenEl.hidden=!nextWhen;pulseIfChanged(whenEl,nextWhen);}
@@ -1577,7 +1598,7 @@ function render(s){
   const mb=$("modeBadge");
   if(mb){const nextMode=s.sim?"DEMO · RECORDED":"LIVE";if(mb.textContent!==nextMode)mb.textContent=nextMode;}
   const bl=$("bigLabel");
-  if(bl){const nextLabel=s.spare==null?"Current delay":"Connection margin";if(bl.textContent!==nextLabel)bl.textContent=nextLabel;}
+  if(bl){const nextLabel=s.spare==null?"Current delay":"Buffer after 10 min change";if(bl.textContent!==nextLabel)bl.textContent=nextLabel;}
   const boardLeft=$("boardLeft");
   if(boardLeft){
     const ch=s.train2&&s.train1&&s.train1.note?"Change at "+s.train1.note:"Train / Station";
@@ -1606,14 +1627,14 @@ function render(s){
 
 const DEMO=[
  {level:"WATCH",spare:12,headline:"Tight change, keep an eye on it.",delay1:30,age:4,clock:"15:00",next_check:"15:15",sim:true,
-  train1:{label:"12413 Galta Dham Pooja SF",delay:30,when:"expected 22:15",platform:3,note:"Delhi Jn"},
-  train2:{label:"15013 Ranikhet Express",delay:7,when:"leaves 22:14",platform:11,note:"Delhi Jn"}},
+  train1:{label:"12413 Galta Dham Pooja SF",delay:30,sched:"21:45",when:"expected 22:15",platform:3,note:"Delhi Jn"},
+  train2:{label:"15013 Ranikhet Express",delay:7,sched:"22:07",when:"leaves 22:14",platform:11,note:"Delhi Jn"}},
  {level:"AT RISK",spare:-53,headline:"You may miss your connection.",delay1:72,age:6,clock:"15:30",next_check:"15:45",sim:true,
-  train1:{label:"12413 Galta Dham Pooja SF",delay:72,when:"expected 22:57",platform:3,note:"Delhi Jn"},
-  train2:{label:"15013 Ranikhet Express",delay:9,when:"leaves 22:14",platform:11,note:"Delhi Jn"},option:"next service from Delhi Jn at 05:40"},
+  train1:{label:"12413 Galta Dham Pooja SF",delay:72,sched:"21:45",when:"expected 22:57",platform:3,note:"Delhi Jn"},
+  train2:{label:"15013 Ranikhet Express",delay:9,sched:"22:05",when:"leaves 22:14",platform:11,note:"Delhi Jn"},option:"next service from Delhi Jn at 05:40"},
  {level:"SAFE",spare:24,headline:"You should make your connection.",delay1:5,age:2,clock:"15:45",next_check:"16:00",sim:true,
-  train1:{label:"12205 Garib Rath",delay:5,when:"expected 05:05",platform:6,note:"Jaipur"},
-  train2:{label:"12413 Galta Dham Pooja SF",delay:0,when:"leaves 05:40",platform:2,note:"Jaipur"}}];
+  train1:{label:"12205 Garib Rath",delay:5,sched:"05:00",when:"expected 05:05",platform:6,note:"Jaipur"},
+  train2:{label:"12413 Galta Dham Pooja SF",delay:0,sched:"05:40",when:"leaves 05:40",platform:2,note:"Jaipur"}}];
 
 async function poll(){
   if(demo){let i=poll.i=((poll.i??-1)+1)%DEMO.length;return render(DEMO[i]);}

@@ -81,7 +81,7 @@ ALLOWED_CARD_FIELDS = (
     "level", "spare", "headline", "delay1",
     "train1", "train2", "option", "age", "stale", "clock", "next_check", "sim",
 )
-ALLOWED_LEG_FIELDS = ("label", "delay", "when", "platform", "note")
+ALLOWED_LEG_FIELDS = ("label", "delay", "sched", "when", "platform", "note")
 
 SEC_HEADERS = {
     "X-Content-Type-Options": "nosniff",

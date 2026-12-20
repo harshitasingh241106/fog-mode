@@ -253,6 +253,15 @@ def publish(sns, topic, trip_id, message):
                 MessageAttributes={"trip": {"DataType": "String", "StringValue": trip_id}})
 
 
+def _hhmm(iso_str):
+    if not iso_str:
+        return None
+    try:
+        return datetime.fromisoformat(iso_str).strftime("%H:%M")
+    except ValueError:
+        return None
+
+
 def build_card(level, spare, delay1, stop1, run1, arrival, arrived, age, stale,
                next_check, sim, stop2=None, run2=None, delay2=None, departure=None,
                option=None, headline=None, clock=None):
@@ -266,10 +275,12 @@ def build_card(level, spare, delay1, stop1, run1, arrival, arrived, age, stale,
         train2_card = {
             "label": f"{run2.train} {run2.name}",
             "delay": int(delay2 or 0),
+            "sched": _hhmm(stop2.get("scheduledDeparture")),
             "when": f"leaves {departure.strftime('%H:%M')}",
             "platform": str(stop2["platform"]) if stop2.get("platform") else None,
             "note": stop2["stationName"],
         }
+    sched1 = _hhmm(stop1.get("scheduledArrival") or stop1.get("scheduledDeparture"))
     return {
         "level": level,
         "spare": None if spare is None else int(round(spare)),
@@ -278,6 +289,7 @@ def build_card(level, spare, delay1, stop1, run1, arrival, arrived, age, stale,
         "train1": {
             "label": f"{run1.train} {run1.name}",
             "delay": int(delay1),
+            "sched": sched1,
             "when": f"{'arrived' if arrived else 'expected'} {arrival.strftime('%H:%M')}",
             "platform": str(stop1["platform"]) if stop1.get("platform") else None,
             "note": stop1["stationName"],
