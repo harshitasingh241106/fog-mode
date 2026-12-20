@@ -87,7 +87,6 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    /* ---------- ATMOSPHERE: STARS, MOON, FOG, SNOW, SILHOUETTE ---------- */
     .scene {
       position: fixed;
       inset: 0;
@@ -183,7 +182,6 @@
       display: block;
     }
 
-    /* ---------- RAILWAY TRACK & ANIMATED TRAIN ---------- */
     .railway {
       position: fixed;
       left: 0;
@@ -195,7 +193,6 @@
       overflow: hidden;
     }
 
-    /* Distant catenary wire */
     .catenary {
       position: absolute;
       left: 0;
@@ -282,7 +279,6 @@
       animation: tailPulse 1.1s ease-in-out infinite;
     }
 
-    /* Track bed, sleepers & steel rails */
     .track-bed {
       position: absolute;
       left: 0;
@@ -345,7 +341,6 @@
       animation: fogDriftRight 26s ease-in-out infinite alternate;
     }
 
-    /* ---------- MAIN CONTENT LAYOUT ---------- */
     main {
       position: relative;
       z-index: 4;
@@ -355,7 +350,6 @@
       padding: 24px 16px 124px;
     }
 
-    /* Station Header */
     .hero {
       margin-bottom: 20px;
     }
@@ -446,7 +440,6 @@
       align-items: start;
     }
 
-    /* ---------- SHARED CARD ---------- */
     .card {
       position: relative;
       background: var(--panel);
@@ -459,7 +452,6 @@
         inset 0 1px 0 rgba(255, 255, 255, .06);
     }
 
-    /* ---------- TICKET-STYLE FORM CARD ---------- */
     #form {
       padding: 0;
       background: transparent;
@@ -624,7 +616,6 @@
       color: var(--mut);
     }
 
-    /* Ticket tear-line footer */
     .ticket-foot {
       position: relative;
       padding: 18px 18px 18px;
@@ -736,7 +727,6 @@
       color: #cde8ff;
     }
 
-    /* ---------- STATUS CARD: RAILWAY SIGNAL + DEPARTURE BOARD ---------- */
     #status {
       display: none;
       padding: 20px 18px 18px;
@@ -793,7 +783,6 @@
       gap: 12px;
     }
 
-    /* Physical 3-lamp railway signal */
     .signal-post {
       display: inline-flex;
       align-items: center;
@@ -816,7 +805,6 @@
       transition: background .3s ease, box-shadow .3s ease, opacity .3s ease;
     }
 
-    /* Subtle visor arc */
     .lamp::before {
       content: "";
       position: absolute;
@@ -913,7 +901,6 @@
       color: var(--mut);
     }
 
-    /* Station Departure Board */
     .board {
       border-radius: 14px;
       background: var(--board);
@@ -980,7 +967,6 @@
       line-height: 1.25;
     }
 
-    /* Split-flap train number tile */
     .tno {
       position: relative;
       display: inline-flex;
@@ -1106,7 +1092,6 @@
       color: var(--mut);
     }
 
-    /* ---------- FOOTER ---------- */
     footer {
       position: relative;
       z-index: 4;
@@ -1119,7 +1104,6 @@
       color: rgba(165, 186, 208, .76);
     }
 
-    /* ---------- RESPONSIVE ---------- */
     @media (min-width:520px) {
       main {
         padding: 32px 22px 132px
@@ -1203,7 +1187,6 @@
       }
     }
 
-    /* ---------- KEYFRAMES ---------- */
     @keyframes fogDriftRight {
       from {
         transform: translate3d(-6%, 0, 0)
@@ -1359,7 +1342,6 @@
       }
     }
 
-    /* ---------- REDUCED MOTION ---------- */
     @media (prefers-reduced-motion:reduce) {
 
       .fog-layer,
@@ -1394,13 +1376,11 @@
 
 <body>
 
-  <!-- Layered Winter Fog Night Scene -->
   <div class="scene" aria-hidden="true">
     <div class="stars"></div>
     <div class="moon"></div>
     <div class="fog-layer fog-back"></div>
 
-    <!-- Distant mountain / city / station silhouette with OHE masts -->
     <svg class="silhouette" viewBox="0 0 1440 200" preserveAspectRatio="xMidYMax slice">
       <defs>
         <linearGradient id="hillBack" x1="0" y1="0" x2="0" y2="1">
@@ -1412,13 +1392,10 @@
           <stop offset="100%" stop-color="#060b13" />
         </linearGradient>
       </defs>
-      <!-- Far Aravalli-style ridges -->
       <path fill="url(#hillBack)"
         d="M0,152 L90,126 L185,140 L290,104 L390,132 L485,112 L610,142 L725,96 L830,130 L945,108 L1065,138 L1190,102 L1315,128 L1440,114 L1440,200 L0,200 Z" />
-      <!-- Mid distant city & station roof silhouette -->
       <path fill="url(#hillFront)"
         d="M0,200 L0,164 L48,164 L48,148 L72,148 L72,164 L110,164 L110,140 L126,140 L126,126 L154,126 L154,158 L206,158 L206,142 L238,142 L238,162 L320,162 L320,136 L342,136 L342,160 L410,160 Q455,132 500,160 L535,160 L535,146 L568,146 L568,166 L660,166 L660,142 L688,142 L688,128 L718,128 L718,164 L795,164 L795,146 L840,146 L840,162 L960,162 L960,132 L982,132 L982,158 L1052,158 Q1098,134 1144,158 L1200,158 L1200,138 L1234,138 L1234,162 L1318,162 L1318,144 L1356,144 L1356,160 L1440,160 L1440,200 Z" />
-      <!-- Faint distant warm sodium lights -->
       <g fill="#ffcf7d" opacity=".42">
         <rect x="134" y="138" width="3" height="3" />
         <rect x="142" y="144" width="3" height="3" />
@@ -1432,7 +1409,6 @@
         <rect x="1108" y="150" width="4" height="2" />
         <rect x="1212" y="148" width="3" height="3" />
       </g>
-      <!-- Faint overhead electric catenary masts -->
       <g stroke="#1b2b3f" stroke-width="2.5" fill="none" opacity=".72">
         <path d="M180,200 L180,126 M180,132 L206,132" />
         <path d="M580,200 L580,126 M580,132 L606,132" />
@@ -1446,7 +1422,6 @@
     <canvas id="snow"></canvas>
   </div>
 
-  <!-- Foreground Track & Animated SVG Train -->
   <div class="railway" aria-hidden="true">
     <div class="catenary"></div>
     <div class="train-wrap">
@@ -1469,16 +1444,13 @@
           </linearGradient>
         </defs>
 
-        <!-- Volumetric headlight cone cutting through winter fog -->
         <polygon class="headlight-beam" points="366,34 480,10 480,62 366,42" fill="url(#beamGrad)" />
 
-        <!-- Pantograph -->
         <g stroke="#6c89a8" stroke-width="1.6" fill="none" opacity=".8">
           <path d="M326,20 L334,11 L322,6 M326,20 L318,11 L322,6" />
           <line x1="315" y1="6" x2="331" y2="6" stroke-width="2" />
         </g>
 
-        <!-- Coach 1 (Rear) -->
         <rect x="10" y="24" width="88" height="27" rx="3" fill="url(#coachBody)" stroke="rgba(180,208,236,.18)"
           stroke-width="1" />
         <rect x="10" y="40" width="88" height="2.5" fill="rgba(218,181,112,.45)" />
@@ -1492,10 +1464,8 @@
           <rect x="78" y="30" width="8" height="6" rx="1" />
         </g>
 
-        <!-- Coupler -->
         <rect x="98" y="42" width="6" height="3" fill="#0a111a" />
 
-        <!-- Coach 2 -->
         <rect x="104" y="24" width="88" height="27" rx="3" fill="url(#coachBody)" stroke="rgba(180,208,236,.18)"
           stroke-width="1" />
         <rect x="104" y="40" width="88" height="2.5" fill="rgba(218,181,112,.45)" />
@@ -1508,10 +1478,8 @@
           <rect x="172" y="30" width="8" height="6" rx="1" />
         </g>
 
-        <!-- Coupler -->
         <rect x="192" y="42" width="6" height="3" fill="#0a111a" />
 
-        <!-- Coach 3 -->
         <rect x="198" y="24" width="88" height="27" rx="3" fill="url(#coachBody)" stroke="rgba(180,208,236,.18)"
           stroke-width="1" />
         <rect x="198" y="40" width="88" height="2.5" fill="rgba(218,181,112,.45)" />
@@ -1524,25 +1492,18 @@
           <rect x="266" y="30" width="8" height="6" rx="1" />
         </g>
 
-        <!-- Coupler -->
         <rect x="286" y="42" width="6" height="3" fill="#0a111a" />
 
-        <!-- Locomotive (WAP-7 inspired silhouette) -->
         <path d="M292,51 L292,24 Q292,20 296,20 L356,20 Q361,20 364,26 L369,37 L369,49 Q369,51 366,51 Z"
           fill="url(#locoBody)" stroke="rgba(202,226,248,.26)" stroke-width="1" />
-        <!-- Red stripe accent on locomotive -->
         <path d="M292,40 L369,40 L369,43 L292,43 Z" fill="#c94356" opacity=".88" />
-        <!-- Cab windshield -->
         <path d="M348,25 L358,25 L362,33 L348,33 Z" fill="#ffe1a3" opacity=".85" />
-        <!-- Side engine room vents -->
         <g fill="#0e1824" stroke="rgba(180,208,236,.16)" stroke-width=".6">
           <rect x="303" y="27" width="12" height="8" rx="1" />
           <rect x="320" y="27" width="12" height="8" rx="1" />
         </g>
-        <!-- Headlight lamp -->
         <circle class="headlight-core" cx="366" cy="38" r="3" />
 
-        <!-- Bogies & wheels -->
         <g fill="#0a111a" stroke="#5b738c" stroke-width="1.2">
           <circle cx="24" cy="54" r="3.5" />
           <circle cx="34" cy="54" r="3.5" />
@@ -1582,7 +1543,6 @@
     </header>
 
     <div class="workspace">
-      <!-- Ticket-style Form Card -->
       <form id="form" class="card" autocomplete="off">
         <div class="ticket-head">
           <span class="ticket-brand">Track Your Journey</span>
@@ -1682,7 +1642,6 @@
         </div>
       </form>
 
-      <!-- Status Card: Railway Signal + Departure Board -->
       <section id="status" class="card lvl" aria-live="polite">
         <div class="status-top">
           <div class="signal-group">
@@ -1975,7 +1934,6 @@
       }
     });
 
-    /* Lightweight falling snow canvas (capped count, paused when hidden, respects reduced motion) */
     (function initSnow() {
       const canvas = $("snow");
       if (!canvas) return;
@@ -2053,7 +2011,6 @@
       if (reducedMotion.addEventListener) reducedMotion.addEventListener("change", sync);
     })();
 
-    /* Auto-start cycling sample cards in demo mode (file:// or ?demo) */
     if (demo) {
       document.body.classList.add("is-demo");
       poll.i = -1;
