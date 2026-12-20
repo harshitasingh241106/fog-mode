@@ -655,6 +655,12 @@ button.ghost:hover{
   color:var(--mut);
 }
 
+button:disabled{
+  opacity:.55;
+  cursor:wait;
+  transform:none !important;
+}
+
 #err{
   display:none;
   margin-top:12px;
@@ -1309,7 +1315,7 @@ footer{
   <header class="hero">
     <div class="eyebrow-row">
       <span class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Indian Railways · Fog Watch</span>
-      <span class="demo-chip" aria-label="Sample preview active">Sample Night · Preview</span>
+      <span class="demo-chip" aria-label="Demo mode active">DEMO · RECORDED</span>
     </div>
     <h1>Fog Mode<small>Sleep through the fog, not your connection. Track live delays, platform changes, and your real margin before the next train leaves.</small></h1>
     <div class="track" aria-hidden="true"></div>
@@ -1406,7 +1412,7 @@ footer{
           <button type="submit">Watch my trip</button>
           <button type="button" class="ghost" id="replay">Play demo night</button>
         </div>
-        <div class="replay-note">Plays back a recorded night (17 Dec 2026)</div>
+        <div class="replay-note">Plays back a recorded night (17 Dec 2026) — no live API calls</div>
         <div id="err" role="alert"></div>
       </div>
     </form>
@@ -1433,7 +1439,7 @@ footer{
 
       <div class="board">
         <div class="board-head" aria-hidden="true">
-          <span>Train / Station</span>
+          <span id="boardLeft">Train / Station</span>
           <span>Delay · Time · Platform</span>
         </div>
         <div id="legs"></div>
@@ -1512,6 +1518,13 @@ function animateBig(el,targetNum,finalText){
   numAnim=requestAnimationFrame(tick);
 }
 
+function validPlatform(p){
+  if(p==null)return "";
+  const s=String(p).trim();
+  if(!s||["0","-","n/a","na","none","null"].includes(s.toLowerCase()))return "";
+  return s;
+}
+
 function legHTML(t){
   const label=String(t.label||"");
   const m=label.match(/^(\d{4,6})\s+(.*)$/);
@@ -1520,7 +1533,8 @@ function legHTML(t){
     :`<span class="tname">${esc(label)}</span>`;
   const delayText=t.delay>0?`${t.delay} min late`:t.delay<0?`${-t.delay} min early`:"on time";
   const delayCls=t.delay>0?"late":t.delay<0?"early":"ontime";
-  return `<div class="leg" data-label="${esc(label)}"><div class="leg-main"><div class="leg-title">${title}</div><div class="leg-note"${t.note?"":" hidden"}>${esc(t.note||"")}</div></div><div class="leg-right"><span class="delay-badge ${delayCls}">${delayText}</span><div class="leg-when"><span class="leg-when-time"${t.when?"":" hidden"}>${esc(t.when||"")}</span><span class="pf"${t.platform?"":" hidden"}>${t.platform?"Platform "+esc(t.platform):""}</span></div></div></div>`;
+  const pf=validPlatform(t.platform);
+  return `<div class="leg" data-label="${esc(label)}"><div class="leg-main"><div class="leg-title">${title}</div><div class="leg-note"${t.note?"":" hidden"}>${esc(t.note||"")}</div></div><div class="leg-right"><span class="delay-badge ${delayCls}">${delayText}</span><div class="leg-when"><span class="leg-when-time"${t.when?"":" hidden"}>${esc(t.when||"")}</span><span class="pf"${pf?"":" hidden"}>${pf?"Platform "+esc(pf):""}</span></div></div></div>`;
 }
 
 function renderLegs(trains){
@@ -1544,7 +1558,8 @@ function renderLegs(trains){
     const nextWhen=String(t.when||"");
     if(whenEl){whenEl.hidden=!nextWhen;pulseIfChanged(whenEl,nextWhen);}
     const pfEl=row.querySelector(".pf");
-    const nextPf=t.platform?"Platform "+String(t.platform):"";
+    const pf=validPlatform(t.platform);
+    const nextPf=pf?"Platform "+pf:"";
     if(pfEl){pfEl.hidden=!nextPf;pulseIfChanged(pfEl,nextPf);}
   });
 }
@@ -1559,9 +1574,14 @@ function render(s){
   if(statusEl.className!==nextStatusCls)statusEl.className=nextStatusCls;
   pulseIfChanged($("pill"),s.level==="INFO"?"UPDATE":s.level);
   const mb=$("modeBadge");
-  if(mb){const nextMode=s.sim?"REPLAY":"LIVE";if(mb.textContent!==nextMode)mb.textContent=nextMode;}
+  if(mb){const nextMode=s.sim?"DEMO · RECORDED":"LIVE";if(mb.textContent!==nextMode)mb.textContent=nextMode;}
   const bl=$("bigLabel");
   if(bl){const nextLabel=s.spare==null?"Current delay":"Connection margin";if(bl.textContent!==nextLabel)bl.textContent=nextLabel;}
+  const boardLeft=$("boardLeft");
+  if(boardLeft){
+    const ch=s.train2&&s.train1&&s.train1.note?"Change at "+s.train1.note:"Train / Station";
+    if(boardLeft.textContent!==ch)boardLeft.textContent=ch;
+  }
   const metric=s.spare==null?(s.delay1>0?s.delay1:null):s.spare;
   animateBig($("big"),metric,formatBig(s));
   pulseIfChanged($("headline"),String(s.headline||""));
@@ -1572,13 +1592,14 @@ function render(s){
   const tipEl=$("tip");
   tipEl.hidden=s.level!=="AT RISK";
   if(!tipEl.dataset.ready){
-    tipEl.innerHTML='If you booked your tickets as linked PNRs on <a href="https://www.irctc.co.in/nget/train-search" target="_blank" rel="noopener noreferrer">IRCTC</a>, you may be able to claim a refund.';
+    tipEl.innerHTML='If you booked your tickets as linked PNRs on IRCTC, you may be able to claim a refund. <a href="https://www.irctc.co.in/nget/train-search" target="_blank" rel="noopener noreferrer">Check IRCTC</a>.';
     tipEl.dataset.ready="1";
   }
   const ageText=`last sighting ${s.age} min ago${s.stale?" (older reading — status will not improve)":""}`;
+  const updated=s.clock?`Updated ${s.clock} IST`:`Last sighting ${s.age} min ago`;
   const nextMeta=s.sim
-    ?`Replay clock ${s.clock||s.next_check} · ${ageText} · next check ${s.next_check}`
-    :`Last sighting ${s.age} min ago${s.stale?" (older reading — status will not improve)":""} · next check ${s.next_check} · live`;
+    ?`Simulated replay (17 Dec 2026) · ${updated} · ${ageText} · next check ${s.next_check} · Source: RailRadar`
+    :`Live · ${updated} · ${ageText} · next check ${s.next_check} · Source: RailRadar`;
   if($("meta").textContent!==nextMeta)$("meta").textContent=nextMeta;
 }
 
@@ -1610,16 +1631,28 @@ async function poll(){
 
 function start(){clearInterval(timer);poll();timer=setInterval(poll,demo?3000:2500);}
 
+function setBusy(busy,label){
+  const btns=$("form").querySelectorAll("button");
+  btns.forEach(b=>{
+    if(!b.dataset.orig)b.dataset.orig=b.textContent;
+    b.disabled=busy;
+    if(busy&&label&&b===label.btn)b.textContent=label.text;
+    else if(!busy)b.textContent=b.dataset.orig;
+  });
+}
+
 $("form").addEventListener("submit",async e=>{
   e.preventDefault();$("err").style.display="none";$("err").className="";
   if(demo){poll.i=-1;return start();}
+  const submitBtn=$("form").querySelector('button[type="submit"]');
+  setBusy(true,{btn:submitBtn,text:"Starting..."});
   const body=Object.fromEntries(new FormData(e.target));
   try{
     const r=await fetch(`${API}/api/trip`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
     const j=await r.json();
     if(!r.ok){
       const msg=j.error||"Something went wrong. Please try again.";
-      $("err").className=msg.startsWith("No recorded data")?"is-info":"";
+      $("err").className=msg.startsWith("No recorded data")||msg.startsWith("Live checking")?"is-info":"";
       $("err").style.display="block";
       $("err").textContent=msg;
       return;
@@ -1630,6 +1663,8 @@ $("form").addEventListener("submit",async e=>{
     $("err").className="";
     $("err").style.display="block";
     $("err").textContent=x.message||"Something went wrong. Please try again.";
+  }finally{
+    setBusy(false);
   }
 });
 
@@ -1637,6 +1672,8 @@ $("replay").addEventListener("click",async()=>{
   $("err").style.display="none";$("err").className="";
   if(demo){poll.i=-1;return start();}
   if(!tripId)tripId="demo";
+  const replayBtn=$("replay");
+  setBusy(true,{btn:replayBtn,text:"Starting replay..."});
   try{
     const r=await fetch(`${API}/api/replay`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({trip:tripId})});
     if(!r.ok)throw new Error("HTTP "+r.status);
@@ -1645,6 +1682,8 @@ $("replay").addEventListener("click",async()=>{
     $("err").className="";
     $("err").style.display="block";
     $("err").textContent="Could not restart the replay right now. Please try again.";
+  }finally{
+    setBusy(false);
   }
 });
 

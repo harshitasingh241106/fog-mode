@@ -163,11 +163,14 @@ class WebAndHandlerTests(unittest.TestCase):
         self.assertEqual(r2["statusCode"], 429)
 
         live_table = FakeTable()
-        live_env = {"DATA_MODE": "live", "MAX_LIVE_CALLS": "1", "RAILRADAR_API_KEY": "dummy", "CHECK_FUNCTION": ""}
+        live_env = {"DATA_MODE": "live", "LIVE_ENABLED": "true", "MAX_LIVE_CALLS": "0",
+                    "RAILRADAR_API_KEY": "dummy", "CHECK_FUNCTION": ""}
+        today_str = datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
         r_live = handle_request(_http_event("POST", "/api/trip", {
-            "train1": "99999", "train2": "88888", "date": "2026-12-19", "email": "a@b.co",
+            "train1": "99999", "train2": "88888", "date": today_str, "email": "a@b.co",
         }), live_env, live_table)
         self.assertEqual(r_live["statusCode"], 429)
+        self.assertIn("Live checking is paused (quota)", json.loads(r_live["body"])["error"])
 
     def test_serves_index_html(self):
         resp = handle_request(_http_event("GET", "/"), {}, FakeTable())
@@ -287,6 +290,45 @@ class WebAndHandlerTests(unittest.TestCase):
         self.assertTrue(res_on["emailed"])
         self.assertEqual(len(sns_on.outbox), 1)
         self.assertIn("card", table_on.items[("TRIP#demo", "STATE")])
+
+    def test_hybrid_live_date_guard_ip_cap_and_cache(self):
+        from fogmode.handler import IST, fetch_live_cached
+        today_str = datetime.now(IST).date().isoformat()
+        old_date = "2026-12-10"
+        table = FakeTable()
+        env = {"DATA_MODE": "replay", "LIVE_ENABLED": "true", "RAILRADAR_API_KEY": "dummy", "CHECK_FUNCTION": ""}
+
+        # Old unrecorded date is rejected cleanly without burning quota.
+        r_old = handle_request(_http_event("POST", "/api/trip", {
+            "train1": "12413", "train2": "15013", "date": old_date, "email": "u@example.com",
+        }), env, table)
+        self.assertEqual(r_old["statusCode"], 400)
+        self.assertIn("today or yesterday", json.loads(r_old["body"])["error"])
+
+        # Pre-populate 10-min cache -> fetch_live_cached returns cached data with 0 quota used.
+        sample = json.loads(Path("data/12413_17-12-2026.json").read_text(encoding="utf-8"))
+        table.put_item({
+            "pk": f"CACHE#12413#{today_str}",
+            "sk": "LIVE",
+            "payload": json.dumps(sample),
+            "fetched_at": datetime.now(timezone.utc).isoformat(),
+        })
+        got = fetch_live_cached(table, "12413", today_str, "dummy", env)
+        self.assertEqual(got["data"]["trainNumber"], "12413")
+        self.assertNotIn(("META", "QUOTA"), table.items)
+
+        # Per-IP daily live trip cap (2 trips per hashed IP).
+        ev = _http_event("POST", "/api/trip", {
+            "train1": "12413", "train2": "", "date": today_str, "email": "u@example.com",
+        })
+        ev["requestContext"]["http"]["sourceIp"] = "203.0.113.9"
+        self.assertEqual(handle_request(ev, env, table)["statusCode"], 200)
+        self.assertEqual(handle_request(ev, env, table)["statusCode"], 200)
+        r3 = handle_request(ev, env, table)
+        self.assertEqual(r3["statusCode"], 429)
+        self.assertIn("Live checking is paused (quota)", json.loads(r3["body"])["error"])
+        # Raw IP must never be stored in DynamoDB.
+        self.assertNotIn("203.0.113.9", json.dumps(list(table.items.keys())))
 
 
 if __name__ == "__main__":

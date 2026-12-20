@@ -14,6 +14,7 @@ Environment variables:
     MAX_TRIPS        Max total trips accepted (default: 50)
     MAX_LIVE_CALLS   Max live RailRadar calls allowed (default: 20)
 """
+import hashlib
 import json
 import os
 import re
@@ -22,18 +23,23 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from fogmode.handler import (
+    DEFAULT_LIVE_COOLDOWN_SECONDS,
     DEFAULT_MAX_LIVE_CALLS,
+    DEFAULT_MAX_LIVE_REFRESHES,
     DEFAULT_MAX_REPLAY_TICKS,
+    IST,
     QUOTA_KEY,
-    _consume_live_calls,
     data_dir,
+    fetch_live_cached,
     from_dynamo,
+    live_enabled,
     to_dynamo,
 )
-from fogmode.live import DataUnavailable, fetch_live, train2_start_date
+from fogmode.live import DataUnavailable, train2_start_date
 from fogmode.replay import Run, TrainCancelled, common_stations, sample_path
 
 DEFAULT_MAX_TRIPS = 50
+DEFAULT_MAX_LIVE_IP_TRIPS = 2
 DEFAULT_REPLAY_ADVANCE_SECONDS = 2.5
 MAX_BODY_BYTES = 4096
 
@@ -276,7 +282,46 @@ def _resolve_replay(folder, data):
     return None, None, None
 
 
-def _resolve_trip_plan(table, env, data, folder):
+def _client_ip(event):
+    http = event.get("requestContext", {}).get("http", {})
+    if http.get("sourceIp"):
+        return str(http["sourceIp"]).strip()
+    headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+    xff = headers.get("x-forwarded-for", "")
+    if xff:
+        return xff.split(",")[0].strip()
+    return "unknown"
+
+
+def _consume_ip_live_slot(table, ip, limit):
+    """Limit live trips per hashed client IP per day (raw IP is never stored)."""
+    today = datetime.now(IST).date().isoformat()
+    ip_hash = hashlib.sha256(ip.encode("utf-8")).hexdigest()[:16]
+    key = {"pk": f"IP#{ip_hash}", "sk": f"DAY#{today}"}
+    if hasattr(table, "update_item"):
+        from botocore.exceptions import ClientError
+
+        try:
+            table.update_item(
+                Key=key,
+                UpdateExpression="SET trips = if_not_exists(trips, :zero) + :one",
+                ConditionExpression="attribute_not_exists(trips) OR trips < :limit",
+                ExpressionAttributeValues={":zero": 0, ":one": 1, ":limit": limit},
+            )
+            return True
+        except ClientError as err:
+            if err.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+                return False
+            raise
+    item = table.get_item(Key=key).get("Item", {})
+    used = int(item.get("trips", 0))
+    if used >= limit:
+        return False
+    table.put_item(Item={**key, "trips": used + 1})
+    return True
+
+
+def _resolve_trip_plan(table, env, data, folder, client_ip="unknown"):
     """Determine replay vs live mode, date2, and change station safely."""
     try:
         mode, date2, change = _resolve_replay(folder, data)
@@ -285,21 +330,26 @@ def _resolve_trip_plan(table, env, data, folder):
     if mode == "replay":
         return mode, date2, change
 
-    env_mode = env.get("DATA_MODE", "replay")
-    if env_mode != "live":
+    if not live_enabled(env):
         raise ValueError(
             "No recorded data for that date. Try 12413 and 15013 on 2026-12-17."
         )
 
-    needed = 2 if data["train2"] else 1
-    limit = int(env.get("MAX_LIVE_CALLS", DEFAULT_MAX_LIVE_CALLS))
-    if not _consume_live_calls(table, needed, limit):
-        raise PermissionError("Live API request cap reached to protect the RailRadar quota.")
+    d1 = date.fromisoformat(data["date1"])
+    today_ist = datetime.now(IST).date()
+    if d1 not in (today_ist, today_ist - timedelta(days=1)):
+        raise ValueError(
+            "Live checking only runs for today or yesterday's trains. "
+            "Try 12413 and 15013 on 2026-12-17."
+        )
+
+    ip_limit = int(env.get("MAX_LIVE_IP_TRIPS", DEFAULT_MAX_LIVE_IP_TRIPS))
+    if not _consume_ip_live_slot(table, client_ip, ip_limit):
+        raise PermissionError("Live checking is paused (quota). Try the demo night.")
 
     key = env["RAILRADAR_API_KEY"]
-    d1 = date.fromisoformat(data["date1"])
     try:
-        run1 = Run(fetch_live(data["train1"], d1, key))
+        run1 = Run(fetch_live_cached(table, data["train1"], d1, key, env))
     except DataUnavailable as err:
         raise RuntimeError(str(err)) from None
 
@@ -318,7 +368,7 @@ def _resolve_trip_plan(table, env, data, folder):
         return "live", None, None
 
     try:
-        run2 = Run(fetch_live(data["train2"], d1, key))
+        run2 = Run(fetch_live_cached(table, data["train2"], d1, key, env))
     except DataUnavailable as err:
         raise RuntimeError(str(err)) from None
     if data["to"]:
@@ -330,7 +380,6 @@ def _resolve_trip_plan(table, env, data, folder):
     if not shared:
         raise ValueError("Those two trains do not share a valid change station.")
     change_code = shared[0][0]
-    from datetime import datetime
     arr = datetime.fromisoformat(run1.stop(change_code)["scheduledArrival"])
     try:
         d2 = train2_start_date(arr, run2, change_code)
@@ -369,25 +418,28 @@ def _claim_replay_advance(table, trip_id, now_utc, min_age_seconds):
 
 
 def _maybe_advance_replay(table, env, invoker, trip_id, cfg_item, state_item, now_utc=None):
-    """In replay mode, advance a trip once when STATE is >= 5s old and not finished."""
+    """Advance replay trips every ~2.5s (up to tick cap), or live trips at most every 10m (up to 3x)."""
     if invoker is None or not env.get("CHECK_FUNCTION", "fogmode-check"):
         return state_item
     if not cfg_item:
         return state_item
-    env_mode = env.get("DATA_MODE", "replay")
-    trip_mode = "replay" if env_mode != "live" or cfg_item.get("mode") == "replay" else "live"
-    if trip_mode != "replay":
-        return state_item
-
-    if state_item:
-        if state_item.get("finished"):
-            return state_item
-        max_ticks = int(env.get("MAX_REPLAY_TICKS", DEFAULT_MAX_REPLAY_TICKS))
-        if int(state_item.get("ticks") or 0) >= max_ticks:
-            return state_item
-
+    trip_mode = "live" if live_enabled(env) and cfg_item.get("mode") == "live" else "replay"
     now_utc = now_utc or datetime.now(timezone.utc)
-    min_age = float(env.get("REPLAY_ADVANCE_SECONDS", DEFAULT_REPLAY_ADVANCE_SECONDS))
+
+    if trip_mode == "live":
+        max_refreshes = int(env.get("MAX_LIVE_REFRESHES", DEFAULT_MAX_LIVE_REFRESHES))
+        if state_item and int(state_item.get("live_refreshes") or 0) >= max_refreshes:
+            return state_item
+        min_age = float(env.get("LIVE_COOLDOWN_SECONDS", DEFAULT_LIVE_COOLDOWN_SECONDS))
+    else:
+        if state_item:
+            if state_item.get("finished"):
+                return state_item
+            max_ticks = int(env.get("MAX_REPLAY_TICKS", DEFAULT_MAX_REPLAY_TICKS))
+            if int(state_item.get("ticks") or 0) >= max_ticks:
+                return state_item
+        min_age = float(env.get("REPLAY_ADVANCE_SECONDS", DEFAULT_REPLAY_ADVANCE_SECONDS))
+
     if state_item and state_item.get("updated_at"):
         try:
             last_updated = datetime.fromisoformat(state_item["updated_at"])
@@ -438,7 +490,7 @@ def handle_request(event, env, table, invoker=None):
         max_trips = int(env.get("MAX_TRIPS", DEFAULT_MAX_TRIPS))
         folder = data_dir(env)
         try:
-            mode, date2, change = _resolve_trip_plan(table, env, data, folder)
+            mode, date2, change = _resolve_trip_plan(table, env, data, folder, client_ip=_client_ip(event))
         except ValueError as err:
             return _response(400, {"error": str(err)})
         except PermissionError as err:

@@ -20,9 +20,13 @@ from fogmode.replay import ReplaySource, Run, TrainCancelled, list_runs, sample_
 from fogmode.risk import AlertState, assess, update
 
 IST = timezone(timedelta(hours=5, minutes=30))
-MEMORY = ("last_seen", "sim_now", "cancelled", "outage", "card", "updated_at", "ticks", "finished")
-DEFAULT_MAX_LIVE_CALLS = 20
+MEMORY = ("last_seen", "sim_now", "cancelled", "outage", "card", "updated_at", "ticks", "finished", "live_refreshes")
+DEFAULT_MAX_LIVE_CALLS = 100
+DEFAULT_DAILY_LIVE_CALLS = 20
 DEFAULT_MAX_REPLAY_TICKS = 40
+DEFAULT_LIVE_CACHE_SECONDS = 600
+DEFAULT_MAX_LIVE_REFRESHES = 3
+DEFAULT_LIVE_COOLDOWN_SECONDS = 600
 QUOTA_KEY = {"pk": "META", "sk": "QUOTA"}
 
 
@@ -58,23 +62,53 @@ def _headline(level):
     return part[:1].upper() + part[1:]
 
 
-def _consume_live_calls(table, count, limit):
-    """Check and atomically record live API calls in DynamoDB. Returns False if capped."""
+def live_enabled(env):
+    """Kill switch: LIVE_ENABLED=false disables live; LIVE_ENABLED=true enables it."""
+    flag = str(env.get("LIVE_ENABLED", "")).strip().lower()
+    if flag == "false":
+        return False
+    if flag == "true":
+        return True
+    return env.get("DATA_MODE") == "live"
+
+
+def _consume_live_calls(table, count, limit, daily_limit=DEFAULT_DAILY_LIVE_CALLS):
+    """Check and atomically record total + daily live API calls. Returns False if capped."""
     if count <= 0:
         return True
+    today = datetime.now(IST).date().isoformat()
     if hasattr(table, "update_item"):
         from botocore.exceptions import ClientError
 
-        # Ensure quota item exists, then conditionally increment.
+        item = table.get_item(Key=QUOTA_KEY).get("Item", {})
+        if item.get("daily_date") != today:
+            try:
+                table.update_item(
+                    Key=QUOTA_KEY,
+                    UpdateExpression="SET daily_date = :d, daily_calls = :zero",
+                    ConditionExpression="attribute_not_exists(daily_date) OR daily_date <> :d",
+                    ExpressionAttributeValues={":d": today, ":zero": 0},
+                )
+            except ClientError:
+                pass
         try:
             table.update_item(
                 Key=QUOTA_KEY,
-                UpdateExpression="SET live_calls = if_not_exists(live_calls, :zero) + :n",
-                ConditionExpression="attribute_not_exists(live_calls) OR live_calls <= :max_before",
+                UpdateExpression=(
+                    "SET live_calls = if_not_exists(live_calls, :zero) + :n, "
+                    "daily_calls = if_not_exists(daily_calls, :zero) + :n, "
+                    "daily_date = :d"
+                ),
+                ConditionExpression=(
+                    "(attribute_not_exists(live_calls) OR live_calls <= :max_total) "
+                    "AND (attribute_not_exists(daily_calls) OR daily_calls <= :max_daily)"
+                ),
                 ExpressionAttributeValues={
                     ":zero": 0,
                     ":n": count,
-                    ":max_before": max(-1, limit - count),
+                    ":d": today,
+                    ":max_total": max(-1, limit - count),
+                    ":max_daily": max(-1, daily_limit - count),
                 },
             )
             return True
@@ -83,11 +117,41 @@ def _consume_live_calls(table, count, limit):
                 return False
             raise
     item = table.get_item(Key=QUOTA_KEY).get("Item", {})
-    used = int(item.get("live_calls", 0))
-    if used + count > limit:
+    total_used = int(item.get("live_calls", 0))
+    daily_used = int(item.get("daily_calls", 0)) if item.get("daily_date") == today else 0
+    if total_used + count > limit or daily_used + count > daily_limit:
         return False
-    table.put_item(Item={**QUOTA_KEY, **item, "live_calls": used + count})
+    table.put_item(Item={**QUOTA_KEY, **item, "live_calls": total_used + count,
+                         "daily_calls": daily_used + count, "daily_date": today})
     return True
+
+
+def fetch_live_cached(table, train, start_date, api_key, env):
+    """Return RailRadar payload from 10-min DynamoDB cache, or fetch & consume 1 quota slot."""
+    if isinstance(start_date, str):
+        start_date = date.fromisoformat(start_date)
+    cache_ttl = int(env.get("LIVE_CACHE_SECONDS", DEFAULT_LIVE_CACHE_SECONDS))
+    cache_key = {"pk": f"CACHE#{train}#{start_date:%Y-%m-%d}", "sk": "LIVE"}
+    now_utc = datetime.now(timezone.utc)
+    if table is not None and cache_ttl > 0:
+        cached = table.get_item(Key=cache_key).get("Item")
+        if cached and cached.get("fetched_at") and cached.get("payload"):
+            try:
+                fetched_at = datetime.fromisoformat(cached["fetched_at"])
+                if fetched_at.tzinfo is None:
+                    fetched_at = fetched_at.replace(tzinfo=timezone.utc)
+                if (now_utc - fetched_at).total_seconds() < cache_ttl:
+                    return json.loads(cached["payload"])
+            except (ValueError, TypeError):
+                pass
+    total_limit = int(env.get("MAX_LIVE_CALLS", DEFAULT_MAX_LIVE_CALLS))
+    daily_limit = int(env.get("DAILY_LIVE_CALLS", DEFAULT_DAILY_LIVE_CALLS))
+    if table is not None and not _consume_live_calls(table, 1, total_limit, daily_limit):
+        raise PermissionError("Live checking is paused (quota). Try the demo night.")
+    body = fetch_live(train, start_date, api_key)
+    if table is not None and cache_ttl > 0:
+        table.put_item(Item={**cache_key, "payload": json.dumps(body), "fetched_at": now_utc.isoformat()})
+    return body
 
 
 def data_dir(env):
@@ -129,11 +193,11 @@ def save_state(table, trip_id, state, memory):
     table.put_item(Item=clean)
 
 
-def build_source(cfg, mode, folder, env):
+def build_source(cfg, mode, folder, env, table=None):
     if mode == "live":
         key = env["RAILRADAR_API_KEY"]
-        return LiveSource(fetch_live(cfg["train1"], date.fromisoformat(cfg["date1"]), key),
-                          fetch_live(cfg["train2"], date.fromisoformat(cfg["date2"]), key),
+        return LiveSource(fetch_live_cached(table, cfg["train1"], cfg["date1"], key, env),
+                          fetch_live_cached(table, cfg["train2"], cfg["date2"], key, env),
                           cfg["change"])
     return ReplaySource(Run(sample_path(folder, cfg["train1"], cfg["date1"])),
                         Run(sample_path(folder, cfg["train2"], cfg["date2"])), cfg["change"])
@@ -231,16 +295,19 @@ def build_card(level, spare, delay1, stop1, run1, arrival, arrived, age, stale,
 def _handle_single(trip_id, cfg, mode, folder, env, table, state, memory):
     """Single-train INFO update mode (no connection risk judgment)."""
     if mode == "live":
-        limit = int(env.get("MAX_LIVE_CALLS", DEFAULT_MAX_LIVE_CALLS))
-        if not _consume_live_calls(table, 1, limit):
-            return {"trip": trip_id, "status": "live quota cap reached"}
+        max_refreshes = int(env.get("MAX_LIVE_REFRESHES", DEFAULT_MAX_LIVE_REFRESHES))
+        refreshes = int(memory.get("live_refreshes") or 0)
+        if refreshes >= max_refreshes and memory.get("card"):
+            return {"trip": trip_id, "status": "live refresh cap reached"}
         try:
-            run1 = Run(fetch_live(cfg["train1"], date.fromisoformat(cfg["date1"]), env["RAILRADAR_API_KEY"]))
+            run1 = Run(fetch_live_cached(table, cfg["train1"], cfg["date1"], env["RAILRADAR_API_KEY"], env))
+        except PermissionError:
+            return {"trip": trip_id, "status": "live quota cap reached"}
         except DataUnavailable:
             memory["outage"] = True
             save_state(table, trip_id, state, memory)
             return {"trip": trip_id, "status": "data unavailable"}
-        updated_at = None
+        memory["live_refreshes"] = refreshes + 1
         if run1.stops:
             target = cfg.get("to") or run1.stops[-1]["stationCode"]
             stop1 = run1.stop(target)
@@ -249,7 +316,6 @@ def _handle_single(trip_id, cfg, mode, folder, env, table, state, memory):
             arrival = datetime.fromisoformat(sched) + timedelta(minutes=delay1)
             arrived = stop1.get("provenance") == "observed" and bool(stop1.get("actualArrival"))
             now = datetime.now(IST)
-            updated_at = now
         else:
             return {"trip": trip_id, "status": "no stops"}
         age = 0
@@ -325,22 +391,26 @@ def handle(event, env, table, sns):
         return {"trip": trip_id, "status": "reset"}
 
     cfg, folder = load_config(table, trip_id), data_dir(env)
-    env_mode = env.get("DATA_MODE", "replay")
     send_emails = str(env.get("SEND_EMAILS", "")).strip().lower() == "true"
     # Never allow a trip config to escalate a replay-only Lambda into live API calls.
-    mode = "replay" if env_mode != "live" or cfg.get("mode") == "replay" else "live"
+    mode = "live" if live_enabled(env) and cfg.get("mode") == "live" else "replay"
+    if live_enabled(env) and cfg.get("mode") is None and env.get("DATA_MODE") == "live":
+        mode = "live"
     state, memory = load_state(table, trip_id)
 
     if not cfg.get("train2"):
         return _handle_single(trip_id, cfg, mode, folder, env, table, state, memory)
 
     if mode == "live":
-        limit = int(env.get("MAX_LIVE_CALLS", DEFAULT_MAX_LIVE_CALLS))
-        if not _consume_live_calls(table, 2, limit):
-            return {"trip": trip_id, "status": "live quota cap reached"}
+        max_refreshes = int(env.get("MAX_LIVE_REFRESHES", DEFAULT_MAX_LIVE_REFRESHES))
+        refreshes = int(memory.get("live_refreshes") or 0)
+        if refreshes >= max_refreshes and memory.get("card"):
+            return {"trip": trip_id, "status": "live refresh cap reached"}
 
     try:
-        src = build_source(cfg, mode, folder, env)
+        src = build_source(cfg, mode, folder, env, table=table)
+    except PermissionError:
+        return {"trip": trip_id, "status": "live quota cap reached"}
     except TrainCancelled as err:
         if not memory["cancelled"]:
             if send_emails:
@@ -356,6 +426,8 @@ def handle(event, env, table, sns):
             save_state(table, trip_id, state, memory)
         return {"trip": trip_id, "status": "data unavailable"}
     memory["cancelled"] = memory["outage"] = False
+    if mode == "live":
+        memory["live_refreshes"] = int(memory.get("live_refreshes") or 0) + 1
 
     if mode == "live":
         now = datetime.now(IST)
