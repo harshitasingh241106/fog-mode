@@ -364,6 +364,46 @@ class WebAndHandlerTests(unittest.TestCase):
             self.assertEqual(checked, ["22222", "11111"])
             self.assertEqual(opt2, ("11:12", "11111", "Slow Exp"))
 
+    def test_live_overnight_train2_next_day_resolution(self):
+        from fogmode.handler import IST
+        today = datetime.now(IST).date()
+        yday = today - timedelta(days=1)
+        table = FakeTable()
+        env = {"DATA_MODE": "replay", "LIVE_ENABLED": "true", "RAILRADAR_API_KEY": "dummy", "CHECK_FUNCTION": ""}
+
+        # Train 1 starts yesterday and arrives at JP today at 10:00.
+        t1 = {"data": {"trainNumber": "14814", "trainName": "Day1 Exp", "route": [
+            {"stationCode": "JP", "stationName": "Jaipur", "isHalt": True, "sequence": 1,
+             "distance": 100, "scheduledArrival": f"{today.isoformat()}T10:00:00+05:30"}
+        ]}}
+        # Train 2 on yesterday leaves JP yesterday 11:00 (before arrival), but today's run leaves today 11:00.
+        t2_yday = {"data": {"trainNumber": "12466", "trainName": "Day2 SF", "route": [
+            {"stationCode": "JP", "stationName": "Jaipur", "isHalt": True, "sequence": 1,
+             "departureDay": 1, "scheduledDeparture": f"{yday.isoformat()}T11:00:00+05:30"},
+            {"stationCode": "INDB", "stationName": "Indore", "isHalt": True, "sequence": 2,
+             "departureDay": 1, "scheduledDeparture": f"{yday.isoformat()}T20:00:00+05:30"},
+        ]}}
+        t2_today = {"data": {"trainNumber": "12466", "trainName": "Day2 SF", "route": [
+            {"stationCode": "JP", "stationName": "Jaipur", "isHalt": True, "sequence": 1,
+             "departureDay": 1, "scheduledDeparture": f"{today.isoformat()}T11:00:00+05:30"},
+            {"stationCode": "INDB", "stationName": "Indore", "isHalt": True, "sequence": 2,
+             "departureDay": 1, "scheduledDeparture": f"{today.isoformat()}T20:00:00+05:30"},
+        ]}}
+        now_iso = datetime.now(timezone.utc).isoformat()
+        table.put_item({"pk": f"CACHE#14814#{yday.isoformat()}", "sk": "LIVE", "payload": json.dumps(t1), "fetched_at": now_iso})
+        table.put_item({"pk": f"CACHE#12466#{yday.isoformat()}", "sk": "LIVE", "payload": json.dumps(t2_yday), "fetched_at": now_iso})
+        table.put_item({"pk": f"CACHE#12466#{today.isoformat()}", "sk": "LIVE", "payload": json.dumps(t2_today), "fetched_at": now_iso})
+
+        resp = handle_request(_http_event("POST", "/api/trip", {
+            "train1": "14814", "train2": "12466", "from": "JP", "to": "INDB",
+            "date": yday.isoformat(), "email": "u@example.com",
+        }), env, table)
+        self.assertEqual(resp["statusCode"], 200)
+        trip_id = json.loads(resp["body"])["trip"]
+        cfg = table.items[(f"TRIP#{trip_id}", "CONFIG")]
+        self.assertEqual(cfg["change"], "JP")
+        self.assertEqual(cfg["date2"], today.isoformat())
+
 
 if __name__ == "__main__":
     unittest.main()

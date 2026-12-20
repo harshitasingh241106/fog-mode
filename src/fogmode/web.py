@@ -367,18 +367,31 @@ def _resolve_trip_plan(table, env, data, folder, client_ip="unknown"):
                 raise ValueError(f"Train {data['train1']} does not stop at {data['to']}.") from None
         return "live", None, None
 
-    try:
-        run2 = Run(fetch_live_cached(table, data["train2"], d1, key, env))
-    except DataUnavailable as err:
-        raise RuntimeError(str(err)) from None
+    run2 = None
+    shared = []
+    last_err = None
+    for cand_date in (d1, d1 + timedelta(days=1)):
+        try:
+            cand_run = Run(fetch_live_cached(table, data["train2"], cand_date, key, env))
+        except DataUnavailable as err:
+            last_err = err
+            continue
+        cand_shared = common_stations(run1, cand_run)
+        if cand_shared:
+            run2, shared = cand_run, cand_shared
+            break
+        if run2 is None:
+            run2 = cand_run
+
+    if run2 is None:
+        raise RuntimeError(str(last_err)) from None
+    if not shared:
+        raise ValueError("Those two trains do not share a valid change station.")
     if data["to"]:
         try:
             data["to"] = _resolve_station(run2, data["to"])
         except KeyError:
             raise ValueError(f"Train {data['train2']} does not stop at {data['to']}.") from None
-    shared = common_stations(run1, run2)
-    if not shared:
-        raise ValueError("Those two trains do not share a valid change station.")
     change_code = shared[0][0]
     arr = datetime.fromisoformat(run1.stop(change_code)["scheduledArrival"])
     try:
