@@ -222,6 +222,7 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Local planning / handoff notes
+# Local planning / handoff notes & large video recordings
 Reference info for antigravity.md
+*.mp4
 fogmode.zip

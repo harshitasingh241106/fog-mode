@@ -1959,7 +1959,7 @@
     $("replay").addEventListener("click", async () => {
       $("err").style.display = "none"; $("err").className = "";
       if (demo) { poll.i = -1; return start(); }
-      if (!tripId) tripId = "demo";
+      tripId = "demo";
       const replayBtn = $("replay");
       setBusy(true, { btn: replayBtn, text: "Starting replay..." });
       try {

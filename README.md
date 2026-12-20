@@ -41,7 +41,7 @@ Standard rail apps only show raw delay numbers. They leave passengers doing ment
 Open https://lifb33gxzgkhrheev5nb75hegi0drhdd.lambda-url.ap-southeast-2.on.aws/
 
 ### 1. Instant Walkthrough (`Play demo night`)
-Click **Play demo night** to watch a reconstructed replay of **12205 -> 15013** changing at **Ajmer Jn (`AII`)** on **17 Dec 2026** move through **`WATCH` -> `AT RISK` -> `SAFE`**, showing the next scheduled train and IRCTC linked-PNR tip.
+Click **Play demo night** on the live site (or watch the **[Demo Video](YOUTUBE_VIDEO_LINK_HERE)**) to see a reconstructed replay of **12205 -> 15013** changing at **Ajmer Jn (`AII`)** on **17 Dec 2026** move through **`WATCH` -> `AT RISK` -> `SAFE`**, showing the next scheduled train and IRCTC linked-PNR tip.
 
 ### 2. Check Your Own Journey (`Watch my trip`)
 1. **First train number** *(required)*: 4 to 6 digit train number (e.g. `12205` or `12413`).
@@ -54,9 +54,13 @@ Click **Play demo night** to watch a reconstructed replay of **12205 -> 15013** 
 
 ## Screenshots
 
-| Demo Replay (`12205 -> 15013` at Ajmer Jn) | Demo Replay (`AT RISK` + Next Option) | Live RailRadar Check (`12205 -> 14801` at Marwar Jn) |
-|---|---|---|
-| ![Fog Mode demo replay](docs/demo_replay_ss/Screenshot%202026-12-20%20102303.png) | ![Fog Mode AT RISK alert](docs/demo_replay_ss/Screenshot%20(610).png) | ![Fog Mode live RailRadar check](docs/live_tests/Screenshot%202026-12-20%20101612.png) |
+| Live RailRadar Check (`14814 -> 12466` at Jaipur Jn) | Demo Replay (`WATCH`: `12205 -> 15013` at Ajmer Jn) |
+|---|---|
+| ![Fog Mode live RailRadar check](docs/screenshots/live-demo.jpg) | ![Fog Mode demo replay WATCH](docs/screenshots/replay-watch.jpg) |
+
+| Demo Replay (`AT RISK` + Next Option + IRCTC Tip) | Demo Replay (`SAFE`: `12205 -> 15013` at Ajmer Jn) |
+|---|---|
+| ![Fog Mode demo replay AT RISK](docs/screenshots/replay-at-risk.jpg) | ![Fog Mode demo replay SAFE](docs/screenshots/replay-safe.jpg) |
 
 ---
 
@@ -71,8 +75,9 @@ flowchart LR
     Check -->|Saves State & Card| DDB
     Check -->|Level-change alerts| SNS["Amazon SNS (fogmode-alerts)"]
     SNS -->|Email| Sub["Confirmed Subscriber"]
-    Check -.->|Live mode| RR["RailRadar API"]
-    Check -.->|Replay mode| Data["Recorded Runs + Timetable"]
+    Check -.->|Live mode & Top-2 Verify| RR["RailRadar API"]
+    Check -.->|Replay mode| Data["17 Dec 2026 Runs"]
+    Check -->|AT RISK alternate lookup| TT["5,208-Train Timetable (timetable.json.gz)"]
 
     classDef client fill:#1e293b,stroke:#64748b,color:#f8fafc
     classDef compute fill:#7c2d12,stroke:#f97316,color:#fff7ed
@@ -84,7 +89,7 @@ flowchart LR
     class WebURL,Check compute
     class DDB storage
     class Sched,SNS events
-    class RR,Data external
+    class RR,Data,TT external
 ```
 
 | AWS Service | Role in Fog Mode |
